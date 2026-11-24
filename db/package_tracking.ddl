@@ -14,13 +14,10 @@ SET DEFINE OFF
 --droping all of existing
 
 BEGIN
-  FOR v IN (SELECT view_name FROM user_views
-             WHERE view_name IN ('V_PURCHASE_HISTORY','V_PACKAGE_STATUS')) LOOP
-    EXECUTE IMMEDIATE 'DROP VIEW ' || v.view_name;
-  END LOOP;
   FOR t IN (SELECT table_name FROM user_tables
              WHERE table_name IN ('SPECIAL_SHIPMENTS','RETURN_ORDERS','BILLING','CUSTOMER_ORDER',
-                                  'TRACKING','TRANSPORTATION','PACKAGE_SPECS','CUSTOMER')) LOOP
+                                  'TRACKING','TRANSPORTATION','PACKAGE_SPECS','CUSTOMER', 'EMPLOYEES',
+                                  'WAREHOUSE')) LOOP
     EXECUTE IMMEDIATE 'DROP TABLE ' || t.table_name || ' CASCADE CONSTRAINTS PURGE';
   END LOOP;
 END;
@@ -59,12 +56,13 @@ CREATE TABLE Customer
      email          VARCHAR2 (50) , 
      password_hash  VARCHAR2 (100) , 
      street_address VARCHAR2 (50) , 
+     phone_number   VARCHAR2 (20) , 
      city           VARCHAR2 (50) , 
-     state_name     VARCHAR2 (50) , 
+     state_name      VARCHAR2 (50) , 
      zip_code       VARCHAR2 (10) , 
      customer_type  VARCHAR2 (50) , 
      created_at     TIMESTAMP 
-    ) 
+)
 ;
 
 ALTER TABLE Customer 
@@ -91,6 +89,21 @@ CREATE UNIQUE INDEX Customer_Order__IDX ON Customer_Order
 
 ALTER TABLE Customer_Order 
     ADD CONSTRAINT Customer_Order_PK PRIMARY KEY ( order_id ) ;
+      
+CREATE TABLE Employee 
+    ( 
+     employee_id   INTEGER  NOT NULL , 
+     employee_name VARCHAR2 (100) , 
+     email         VARCHAR2 (100) , 
+     password_hash VARCHAR2 (100) , 
+     job_role      VARCHAR2 (50) , 
+     is_active     CHAR (1) , 
+     warehouse_id  INTEGER  NOT NULL 
+    ) 
+;
+
+ALTER TABLE Employee 
+    ADD CONSTRAINT Employee_PK PRIMARY KEY ( employee_id ) ;
 
 CREATE TABLE Package_Specs 
     ( 
@@ -121,7 +134,7 @@ CREATE TABLE Special_Shipments
     ( 
      special_id             INTEGER  NOT NULL , 
      hazardous              CHAR (1) , 
-     hazmat_class           VARCHAR2 (50) , 
+     hazmat_class           VARCHAR2 (70) , 
      international          CHAR (1) , 
      destination_country    VARCHAR2 (50) , 
      customs_declaration_no VARCHAR2 (20) , 
@@ -151,7 +164,9 @@ CREATE TABLE Tracking
      transport_id      INTEGER  NOT NULL , 
      package_id        INTEGER  NOT NULL , 
      event_type        VARCHAR2 (50) , 
-     event_time        TIMESTAMP 
+     event_time        TIMESTAMP,
+     employee_id       INTEGER  NOT NULL , 
+     warehouse_id      INTEGER 
     ) 
 ;
 
@@ -169,6 +184,18 @@ CREATE TABLE Transportation
 
 ALTER TABLE Transportation 
     ADD CONSTRAINT Transportation_PK PRIMARY KEY ( transport_id ) ;
+    
+CREATE TABLE Warehouse 
+    ( 
+     warehouse_id      INTEGER  NOT NULL , 
+     warehouse_name    VARCHAR2 (50) , 
+     warehouse_address VARCHAR2 (100) , 
+     capacity          INTEGER 
+    ) 
+;
+
+ALTER TABLE Warehouse 
+    ADD CONSTRAINT Warehouse_PK PRIMARY KEY ( warehouse_id ) ;
 
 ALTER TABLE Tracking 
     ADD CONSTRAINT carries FOREIGN KEY 
@@ -189,6 +216,17 @@ ALTER TABLE Billing
     REFERENCES Customer_Order 
     ( 
      order_id
+    ) 
+;
+
+ALTER TABLE Tracking 
+    ADD CONSTRAINT held_at FOREIGN KEY 
+    ( 
+     warehouse_id
+    ) 
+    REFERENCES Warehouse 
+    ( 
+     warehouse_id
     ) 
 ;
 
@@ -251,6 +289,17 @@ ALTER TABLE Customer_Order
 ;
 
 ALTER TABLE Tracking 
+    ADD CONSTRAINT recorded_by FOREIGN KEY 
+    ( 
+     employee_id
+    ) 
+    REFERENCES Employee 
+    ( 
+     employee_id
+    ) 
+;
+
+ALTER TABLE Tracking 
     ADD CONSTRAINT tracked_by FOREIGN KEY 
     ( 
      package_id
@@ -260,6 +309,17 @@ ALTER TABLE Tracking
      package_id
     ) 
     ON DELETE CASCADE 
+;
+
+ALTER TABLE Employee 
+    ADD CONSTRAINT works_at FOREIGN KEY 
+    ( 
+     warehouse_id
+    ) 
+    REFERENCES Warehouse 
+    ( 
+     warehouse_id
+    ) 
 ;
 
 ALTER TABLE Transportation
@@ -278,7 +338,7 @@ ALTER TABLE Package_Specs
     ADD CONSTRAINT ck_package_weight CHECK ( weight_lbs > 0 ) ;
 
 ALTER TABLE Transportation
-    ADD CONSTRAINT ck_shipment_type CHECK ( shipment_type IN ('TRAIN','PLANE','TRUCK','BOAT') ) ;
+    ADD CONSTRAINT ck_shipment_type CHECK ( shipment_type IN ('TRAIN','PLANE','TRUCK','BOAT', 'CAR') ) ;
 
 ALTER TABLE Tracking
     ADD CONSTRAINT ck_tracking_event CHECK ( event_type IN ('PICKED_UP','ARRIVED','DEPARTED','OUT_FOR_DELIVERY','DELIVERED','EXCEPTION') ) ;
@@ -326,10 +386,8 @@ ALTER TABLE Special_Shipments
 -- Ensures that every customer has a unique email address.
 CREATE UNIQUE INDEX ux_customer_email ON Customer (LOWER(email));
   
----------------------------------------------------- Create some views ????----------------------------------------
---------------------------and other stuff-------------------------
-
-
+-- Create some views  
+  
 COMMIT;
 
 
