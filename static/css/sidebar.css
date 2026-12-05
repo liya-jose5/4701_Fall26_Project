@@ -1,0 +1,159 @@
+
+/* Sidebar container */
+.sidebar {
+    width: 250px;
+    height: 100vh;
+    background-color: #172554;
+    color: white;
+
+    position: fixed;
+    top: 0;
+    left: 0;
+
+    display: flex;
+    flex-direction: column;
+
+    padding: 20px 15px;
+    box-sizing: border-box;
+    z-index: 1000;
+}
+
+/* Logo section */
+.sidebar-header {
+    padding: 10px 15px 25px;
+    border-bottom: 1px solid #334477;
+}
+
+.sidebar-header h2 {
+    font-size: 26px;
+    margin: 0;
+    letter-spacing: 1px;
+}
+
+.sidebar-header p {
+    font-size: 12px;
+    color: #b8c5e0;
+    margin-top: 5px;
+}
+
+/* User information */
+.sidebar-user {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+
+    padding: 20px 10px;
+    border-bottom: 1px solid #334477;
+}
+
+.user-avatar {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+
+    background-color: #3b82f6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    font-size: 18px;
+    font-weight: bold;
+}
+
+.user-details h4 {
+    margin: 0;
+    font-size: 14px;
+}
+
+.user-details span {
+    font-size: 12px;
+    color: #b8c5e0;
+}
+
+/* Navigation */
+.sidebar-nav {
+    flex: 1;
+    padding-top: 20px;
+    overflow-y: auto;
+}
+
+.nav-section-title {
+    font-size: 10px;
+    font-weight: bold;
+    letter-spacing: 1.5px;
+    color: #94a3b8;
+
+    padding: 0 12px;
+    margin-bottom: 12px;
+}
+
+.nav-link {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+
+    padding: 12px 14px;
+    margin-bottom: 5px;
+
+    color: #dbeafe;
+    text-decoration: none;
+
+    border-radius: 7px;
+    font-size: 14px;
+
+    transition: background-color 0.2s ease;
+}
+
+.nav-link:hover {
+    background-color: #263b70;
+    color: white;
+}
+
+/* Currently selected tab */
+.nav-link.active {
+    background-color: #2563eb;
+    color: white;
+    font-weight: bold;
+}
+
+/* Icons */
+.nav-icon {
+    width: 22px;
+    text-align: center;
+    font-size: 18px;
+}
+
+/* Logout at bottom */
+.sidebar-footer {
+    border-top: 1px solid #334477;
+    padding-top: 15px;
+}
+
+.logout-link {
+    color: #fca5a5;
+}
+
+.logout-link:hover {
+    background-color: #7f1d1d;
+    color: white;
+}
+
+/* Main content must leave room for sidebar */
+.main-content {
+    margin-left: 250px;
+    padding: 30px;
+    min-height: 100vh;
+    background-color: #f8fafc;
+    box-sizing: border-box;
+}
+
+/* Smaller screens */
+@media (max-width: 768px) {
+    .sidebar {
+        width: 210px;
+    }
+
+    .main-content {
+        margin-left: 210px;
+    }
+}

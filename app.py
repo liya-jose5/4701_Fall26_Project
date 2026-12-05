@@ -193,5 +193,32 @@ def unauthorized():
     return redirect(url_for("customer_login"))
 
 
+@app.route("/customer/dashboard")
+@require_role("customer")
+def customer_dashboard():
+    return render_template("customer/dashboard.html")
+
+
+@app.route("/customer/shipments")
+@require_role("customer")
+def customer_shipments():
+    return render_template("customer/shipments.html")
+
+
+@app.route("/employee/dashboard")
+@require_role("employee")
+def employee_dashboard():
+    return render_template("employee/dashboard.html")
+
+
+@app.route("/employee/customers")
+@require_role("employee")
+def employee_customers():
+    return render_template("employee/customers.html")
+
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(
+        host="127.0.0.1",
+        port=5000,
+        debug=True
+    )

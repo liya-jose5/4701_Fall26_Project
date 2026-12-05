@@ -26,3 +26,6 @@ Thumbs.db
 .pytest_cache/
 .coverage
 htmlcov/
+
+# testing connection to oracledb
+test_connection.py

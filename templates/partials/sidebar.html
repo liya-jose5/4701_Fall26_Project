@@ -1,0 +1,123 @@
+
+<aside class="sidebar">
+
+    <!-- Logo / Application Name -->
+    <div class="sidebar-header">
+        <h2>PDMS</h2>
+        <p>Package Delivery System</p>
+    </div>
+
+    <!-- User Information -->
+    <div class="sidebar-user">
+        <div class="user-avatar">
+            {{ session.get('name', 'User')[0]|upper }}
+        </div>
+
+        <div class="user-details">
+            <h4>{{ session.get('name', 'User') }}</h4>
+            <span>{{ session.get('role', 'user')|capitalize }}</span>
+        </div>
+    </div>
+
+    <!-- Navigation Links -->
+    <nav class="sidebar-nav">
+
+        {% if session.get('role') == 'customer' %}
+
+            <p class="nav-section-title">CUSTOMER MENU</p>
+
+            <a href="{{ url_for('customer_dashboard') }}"
+               class="nav-link {% if request.endpoint == 'customer_dashboard' %}active{% endif %}">
+                <span class="nav-icon">⌂</span>
+                Dashboard
+            </a>
+
+            <a href="{{ url_for('customer_shipments') }}"
+               class="nav-link {% if request.endpoint == 'customer_shipments' %}active{% endif %}">
+                <span class="nav-icon">▣</span>
+                My Shipments
+            </a>
+
+            <a href="{{ url_for('customer_tracking') }}"
+               class="nav-link {% if request.endpoint == 'customer_tracking' %}active{% endif %}">
+                <span class="nav-icon">➤</span>
+                Track Package
+            </a>
+
+            <a href="{{ url_for('customer_billing') }}"
+               class="nav-link {% if request.endpoint == 'customer_billing' %}active{% endif %}">
+                <span class="nav-icon">$</span>
+                Billing & Payments
+            </a>
+
+            <a href="{{ url_for('customer_returns') }}"
+               class="nav-link {% if request.endpoint == 'customer_returns' %}active{% endif %}">
+                <span class="nav-icon">↩</span>
+                Returns
+            </a>
+
+            <a href="{{ url_for('customer_profile') }}"
+               class="nav-link {% if request.endpoint == 'customer_profile' %}active{% endif %}">
+                <span class="nav-icon">♙</span>
+                My Profile
+            </a>
+
+        {% elif session.get('role') == 'employee' %}
+
+            <p class="nav-section-title">EMPLOYEE MENU</p>
+
+            <a href="{{ url_for('employee_dashboard') }}"
+               class="nav-link {% if request.endpoint == 'employee_dashboard' %}active{% endif %}">
+                <span class="nav-icon">⌂</span>
+                Dashboard
+            </a>
+
+            <a href="{{ url_for('employee_customers') }}"
+               class="nav-link {% if request.endpoint == 'employee_customers' %}active{% endif %}">
+                <span class="nav-icon">♙</span>
+                Customers
+            </a>
+
+            <a href="{{ url_for('employee_shipments') }}"
+               class="nav-link {% if request.endpoint == 'employee_shipments' %}active{% endif %}">
+                <span class="nav-icon">▣</span>
+                Shipments
+            </a>
+
+            <a href="{{ url_for('employee_tracking') }}"
+               class="nav-link {% if request.endpoint == 'employee_tracking' %}active{% endif %}">
+                <span class="nav-icon">➤</span>
+                Tracking Management
+            </a>
+
+            <a href="{{ url_for('employee_warehouse') }}"
+               class="nav-link {% if request.endpoint == 'employee_warehouse' %}active{% endif %}">
+                <span class="nav-icon">▤</span>
+                Warehouse
+            </a>
+
+            <a href="{{ url_for('employee_returns') }}"
+               class="nav-link {% if request.endpoint == 'employee_returns' %}active{% endif %}">
+                <span class="nav-icon">↩</span>
+                Return Management
+            </a>
+
+            <a href="{{ url_for('employee_reports') }}"
+               class="nav-link {% if request.endpoint == 'employee_reports' %}active{% endif %}">
+                <span class="nav-icon">▥</span>
+                Reports
+            </a>
+
+        {% endif %}
+
+    </nav>
+
+    <!-- Logout -->
+    <div class="sidebar-footer">
+        <a href="{{ url_for('logout') }}" class="nav-link logout-link">
+            <span class="nav-icon">⇥</span>
+            Logout
+        </a>
+    </div>
+
+</aside>

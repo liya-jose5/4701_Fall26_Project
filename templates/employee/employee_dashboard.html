@@ -1,3 +1,47 @@
-<a href="{{ url_for('employee_logout') }}">
-    Logout
-</a>
+
+{% extends "base.html" %}
+
+{% block title %}Employee Dashboard | PDMS{% endblock %}
+
+{% block content %}
+
+<h1>Employee Dashboard</h1>
+<p>Welcome back, {{ session.get('name') }}!</p>
+
+<div class="dashboard-cards">
+
+    <div class="dashboard-card">
+        <h3>Customers</h3>
+        <p>View and manage customer information.</p>
+        <a href="{{ url_for('employee_customers') }}">
+            View Customers
+        </a>
+    </div>
+
+    <div class="dashboard-card">
+        <h3>Shipments</h3>
+        <p>Manage package shipments and orders.</p>
+        <a href="{{ url_for('employee_shipments') }}">
+            Manage Shipments
+        </a>
+    </div>
+
+    <div class="dashboard-card">
+        <h3>Warehouse</h3>
+        <p>Review warehouse inventory and capacity.</p>
+        <a href="{{ url_for('employee_warehouse') }}">
+            View Warehouse
+        </a>
+    </div>
+
+    <div class="dashboard-card">
+        <h3>Returns</h3>
+        <p>Review and process customer returns.</p>
+        <a href="{{ url_for('employee_returns') }}">
+            Manage Returns
+        </a>
+    </div>
+
+</div>
+
+{% endblock %}

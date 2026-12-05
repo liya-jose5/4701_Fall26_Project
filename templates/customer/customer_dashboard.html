@@ -1,3 +1,39 @@
-<a href="{{ url_for('customer_logout') }}">
-    Logout
-</a>
+
+{% extends "base.html" %}
+
+{% block title %}Customer Dashboard | PDMS{% endblock %}
+
+{% block content %}
+
+<h1>Customer Dashboard</h1>
+<p>Welcome back, {{ session.get('name') }}!</p>
+
+<div class="dashboard-cards">
+
+    <div class="dashboard-card">
+        <h3>My Shipments</h3>
+        <p>View all your packages and orders.</p>
+        <a href="{{ url_for('customer_shipments') }}">
+            View Shipments
+        </a>
+    </div>
+
+    <div class="dashboard-card">
+        <h3>Track Package</h3>
+        <p>Check the latest status of your deliveries.</p>
+        <a href="{{ url_for('customer_tracking') }}">
+            Track Now
+        </a>
+    </div>
+
+    <div class="dashboard-card">
+        <h3>Billing</h3>
+        <p>Review invoices and payments.</p>
+        <a href="{{ url_for('customer_billing') }}">
+            View Billing
+        </a>
+    </div>
+
+</div>
+
+{% endblock %}
