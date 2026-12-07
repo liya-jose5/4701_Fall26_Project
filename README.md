@@ -2,10 +2,19 @@
 
 ## Set Up
     #set up virtual environment
+    For macOS users: source venv/bin/activate 
 
     #install dependencies 
+    pip install -r requirements.txt
+
+    # start docker for oracle (macOS users)
+    docker start oracle-free
+    docker ps           # check docker status
+    docker logs -f oracle-free
 
     #launch app
+    python app.py
+    
 
 ## Project Design 
 A Flask (Python 3.11) web application that functions as both a customer and employee interface for a package delivery system. Utilizes Python Flask for backend, Oracle for database and frontend built with HTML, CSS and Javascript.

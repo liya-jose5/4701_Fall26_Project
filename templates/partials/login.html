@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>PDMS | Login</title>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background: #f1f5f9;
+            min-height: 100vh;
+
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .login-container {
+            width: 100%;
+            max-width: 420px;
+            background: white;
+            padding: 40px;
+            border-radius: 14px;
+
+            box-shadow: 0 5px 25px rgba(0, 0, 0, 0.08);
+        }
+
+        .login-header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .login-header h1 {
+            color: #172554;
+            font-size: 30px;
+            margin-bottom: 8px;
+        }
+
+        .login-header p {
+            color: #64748b;
+            font-size: 14px;
+        }
+
+        /* Role toggle */
+        .role-toggle {
+            display: flex;
+            background: #e2e8f0;
+            border-radius: 8px;
+            padding: 5px;
+            margin-bottom: 25px;
+        }
+
+        .role-toggle button {
+            flex: 1;
+            padding: 12px;
+            border: none;
+            border-radius: 6px;
+
+            background: transparent;
+            color: #475569;
+
+            font-size: 14px;
+            font-weight: bold;
+            cursor: pointer;
+
+            transition: 0.2s ease;
+        }
+
+        .role-toggle button.active {
+            background: #2563eb;
+            color: white;
+
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.15);
+        }
+
+        /* Login form */
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 8px;
+
+            color: #334155;
+            font-size: 14px;
+            font-weight: bold;
+        }
+
+        .form-group input {
+            width: 100%;
+            padding: 12px;
+
+            border: 1px solid #cbd5e1;
+            border-radius: 7px;
+
+            font-size: 14px;
+            outline: none;
+        }
+
+        .form-group input:focus {
+            border-color: #2563eb;
+            box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+        }
+
+        .login-button {
+            width: 100%;
+            padding: 13px;
+
+            background: #2563eb;
+            color: white;
+
+            border: none;
+            border-radius: 7px;
+
+            font-size: 15px;
+            font-weight: bold;
+            cursor: pointer;
+
+            transition: 0.2s ease;
+        }
+
+        .login-button:hover {
+            background: #1d4ed8;
+        }
+
+        .error-message {
+            background: #fee2e2;
+            color: #b91c1c;
+            padding: 10px;
+            border-radius: 6px;
+            margin-bottom: 18px;
+            font-size: 13px;
+        }
+
+        .login-footer {
+            text-align: center;
+            margin-top: 25px;
+            font-size: 12px;
+            color: #94a3b8;
+        }
+
+            /* Create New Account Button */
+        .create-account-button {
+            display: block;
+            width: 65%;
+            margin: 12px auto 0;
+            padding: 9px;
+            background: white;
+            color: #2563eb;
+            border: 1px solid #2563eb;
+            border-radius: 7px;
+            font-size: 12px;
+            font-weight: bold;
+            text-align: center;
+            text-decoration: none;
+            cursor: pointer;
+            transition: 0.2s ease;
+        }
+
+        .create-account-button:hover {
+            background: #eff6ff;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="login-container">
+        <!-- Header -->
+        <div class="login-header">
+            <h1>PDMS</h1>
+            <p>Package Delivery Management System</p>
+            <p>Please log in to continue</p>
+        </div>
+
+        <!-- Role Toggle -->
+        <div class="role-toggle">
+
+            <button
+                type="button"
+                id="customerButton"
+                class="active"
+                onclick="selectRole('customer')">
+
+                Customer
+
+            </button>
+
+            <button
+                type="button"
+                id="employeeButton"
+                onclick="selectRole('employee')">
+
+                Employee
+
+            </button>
+
+        </div>
+
+        <!-- Login Form -->
+        <form method="POST" action="{{ url_for('login') }}">
+            <!-- Selected role -->
+            <input
+                type="hidden"
+                name="role"
+                id="selectedRole"
+                value="customer"
+            >
+
+            <!-- Display Flask error messages -->
+            {% if error %}
+                <div class="error-message">
+                    {{ error }}
+                </div>
+            {% endif %}
+
+            <!-- Email -->
+            <div class="form-group">
+
+                <label for="email">Email Address</label>
+
+                <input
+                    type="email"
+                    id="email"
+                    name="email"
+                    placeholder="Enter your email"
+                    required
+                >
+
+            </div>
+
+            <!-- Password -->
+            <div class="form-group">
+
+                <label for="password">Password</label>
+
+                <input
+                    type="password"
+                    id="password"
+                    name="password"
+                    placeholder="Enter your password"
+                    required
+                >
+
+            </div>
+
+            <!-- Login Button -->
+            <button type="submit" class="login-button">
+                Log In
+            </button>
+
+        </form>
+        <!-- Create New Account Button -->
+        <a href="{{ url_for('register') }}" class="create-account-button">
+            Create New Account
+        </a>
+
+        <!-- Footer -->
+        <div class="login-footer">
+            Package Delivery Management System
+        </div>
+
+    </div>
+
+    <!-- Toggle JavaScript -->
+    <script>
+
+        function selectRole(role) {
+
+            const customerButton =
+                document.getElementById("customerButton");
+
+            const employeeButton =
+                document.getElementById("employeeButton");
+
+            const selectedRole =
+                document.getElementById("selectedRole");
+
+            // Update selected role
+            selectedRole.value = role;
+
+            // Update button styling
+            customerButton.classList.remove("active");
+            employeeButton.classList.remove("active");
+
+            if (role === "customer") {
+                customerButton.classList.add("active");
+            } else {
+                employeeButton.classList.add("active");
+            }
+        }
+
+    </script>
+
+</body>
+</html>

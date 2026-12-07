@@ -1,41 +1,37 @@
-from flask import Flask
-import oracledb
 from functools import wraps
+import oracledb
+
+from flask import (
+    Flask, render_template, request, redirect,
+    url_for, flash
+)
+from flask_login import (
+    LoginManager, login_user, logout_user,
+    login_required, current_user
+)
+from werkzeug.security import (
+    generate_password_hash, check_password_hash
+)
+
 from config import Config
 from db.database import get_db_connection
 from models import User, load_user
 
-from flask import (
-    Flask,
-    render_template,
-    request,
-    redirect,
-    url_for,
-    flash
-)
 
-from flask_login import (
-    LoginManager,
-    login_user,
-    logout_user,
-    login_required,
-    current_user
-)
-
-from werkzeug.security import (
-    generate_password_hash,
-    check_password_hash
-)
-
+# --------------------------------------------------
+# FLASK CONFIGURATION
+# --------------------------------------------------
 app = Flask(__name__)
 app.config.from_object(Config)
 login_manager = LoginManager()
 login_manager.init_app(app)
-login_manager.login_view = "customer_login"
+login_manager.login_view = "login"
 login_manager.user_loader(load_user)
 
 
-# creating roles 
+# --------------------------------------------------
+# ROLE AUTHORIZATION
+# --------------------------------------------------
 def role_required(required_role):
     def decorator(function):
         @wraps(function)
@@ -48,174 +44,185 @@ def role_required(required_role):
     return decorator
 
 
-# registration route
+# --------------------------------------------------
+# USER REGISTRATION
+# --------------------------------------------------
 @app.route("/register", methods=["GET", "POST"])
 def register():
     if request.method == "POST":
-        name = request.form["name"]
-        email = request.form["email"]
-        phone = request.form["phone"]
+        name = request.form["name"].strip()
+        email = request.form["email"].strip()
+        phone = request.form["phone"].strip()
         password = request.form["password"]
+
         if len(password) < 8:
             flash("Password must be at least 8 characters.")
             return render_template("register.html")
         password_hash = generate_password_hash(password)
-        db = get_db_connection()
+
+        db = get_db_connection("customer")
         cursor = db.cursor()
+
         try:
             cursor.execute("""
-                INSERT INTO Customers
+                INSERT INTO CUSTOMER
                 (customer_name, email, phone, password_hash)
-                VALUES (%s, %s, %s, %s)
-            """, (name, email, phone, password_hash))
+                VALUES (:name, :email, :phone, :password_hash)
+            """, {
+                "name": name,
+                "email": email,
+                "phone": phone,
+                "password_hash": password_hash
+            })
             db.commit()
             flash("Registration successful. Please log in.")
-            return redirect(url_for("customer_login"))
-        except oracledb.connector.IntegrityError:
+            return redirect(url_for("login"))
+
+        except oracledb.IntegrityError:
             db.rollback()
             flash("This email is already registered.")
+
         finally:
             cursor.close()
             db.close()
     return render_template("register.html")
 
 
-# customer login route
-@app.route("/customer/login", methods=["GET", "POST"])
-def customer_login():
+# --------------------------------------------------
+# CUSTOMER / EMPLOYEE LOGIN
+# --------------------------------------------------
+
+@app.route("/", methods=["GET", "POST"])
+@app.route("/login", methods=["GET", "POST"])
+def login():
     if request.method == "POST":
-        email = request.form["email"]
-        password = request.form["password"]
-        db = get_db_connection()
-        cursor = db.cursor(dictionary=True)
+        email = request.form.get("email", "").strip()
+        password = request.form.get("password", "")
+        role = request.form.get("role", "")
+
+        # validate selected account type
+        if role not in ("customer", "employee"):
+            flash("Please select a valid account type.")
+            return render_template("partials/login.html")
+
+        db = None
+        cursor = None
+
         try:
-            cursor.execute("""
-                SELECT *
-                FROM Customers
-                WHERE email = %s
-            """, (email,))
-            customer = cursor.fetchone()
-            if customer and check_password_hash(
-                customer["password_hash"],
-                password
-            ):
-                user = User(
-                    customer["customer_id"],
-                    customer["customer_name"],
-                    "customer"
-                )
-                login_user(user)
-                return redirect(
-                    url_for("customer_dashboard")
-                )
-            flash("Invalid email or password.")
+            db = get_db_connection(role)
+            cursor = db.cursor()
+
+            # select oracle table
+            if role == "customer":
+                cursor.execute("""
+                    SELECT customer_id,
+                           customer_name,
+                           password_hash
+                    FROM CUSTOMER
+                    WHERE LOWER(email) = LOWER(:email)
+                """, {"email": email})
+
+            else:
+                cursor.execute("""
+                    SELECT employee_id,
+                           employee_name,
+                           password_hash,
+                           is_active
+                    FROM EMPLOYEE
+                    WHERE LOWER(email) = LOWER(:email)
+                """, {"email": email})
+            user_data = cursor.fetchone()
+
+            # check if account exists
+            if user_data is None:
+                flash("Invalid email or password.")
+                return render_template("partials/login.html")
+
+            # pull account info
+            user_id = user_data[0]
+            name = user_data[1]
+            password_hash = user_data[2]
+
+            # check employee account status
+            if role == "employee" and user_data[3] != "Y":
+                flash("This employee account is inactive.")
+                return render_template("partials/login.html")
+
+            # verify pw
+            if not check_password_hash(password_hash, password):
+                flash("Invalid email or password.")
+                return render_template("partials/login.html")
+
+            # create authenticated user
+            user = User(user_id, name, role)
+            login_user(user)
+
+            # redirect based on account type
+            if role == "customer":
+                return redirect(url_for("customer_dashboard"))
+            return redirect(url_for("employee_dashboard"))
+
+        except Exception:
+            app.logger.exception("Login failed")
+            flash("Unable to log in. Please try again.")
+
         finally:
-            cursor.close()
-            db.close()
-    return render_template("customer_login.html")
+            if cursor is not None:
+                cursor.close()
+
+            if db is not None:
+                db.close()
+    return render_template("partials/login.html")
 
 
-# employee login route
-@app.route("/employee/login", methods=["GET", "POST"])
-def employee_login():
-    if request.method == "POST":
-        email = request.form["email"]
-        password = request.form["password"]
-        db = get_db_connection()
-        cursor = db.cursor(dictionary=True)
-        try:
-            cursor.execute("""
-                SELECT *
-                FROM Employees
-                WHERE email = %s
-            """, (email,))
-            employee = cursor.fetchone()
-            if employee and check_password_hash(
-                employee["password_hash"],
-                password
-            ):
-                user = User(
-                    employee["employee_id"],
-                    employee["employee_name"],
-                    "employee"
-                )
-                login_user(user)
-                return redirect(
-                    url_for("employee_dashboard")
-                )
-            flash("Invalid email or password.")
-        finally:
-            cursor.close()
-            db.close()
-    return render_template("employee_login.html")
-
-
-# dashboards - customer and employee
+# --------------------------------------------------
+# CUSTOMER DASHBOARD
+# --------------------------------------------------
 @app.route("/customer/dashboard")
 @role_required("customer")
 def customer_dashboard():
     return render_template(
-        "customer_dashboard.html",
+        "customer/dashboard.html",
         customer_name=current_user.name
     )
 
-@app.route("/employee/dashboard")
-@role_required("employee")
-def employee_dashboard():
-    return render_template(
-        "employee_dashboard.html",
-        employee_name=current_user.name
-    )
-
-
-# log out routes
-@app.route("/customer/logout")
-@role_required("customer")
-def customer_logout():
-    logout_user()
-    flash("You have been logged out.")
-    return redirect(url_for("customer_login"))
-
-
-@app.route("/employee/logout")
-@role_required("employee")
-def employee_logout():
-    logout_user()
-    flash("You have been logged out.")
-    return redirect(url_for("employee_login"))
-
-
-# unauthorized handler
-@login_manager.unauthorized_handler
-def unauthorized():
-    if request.path.startswith("/employee"):
-        return redirect(url_for("employee_login"))
-    return redirect(url_for("customer_login"))
-
-
-@app.route("/customer/dashboard")
-@require_role("customer")
-def customer_dashboard():
-    return render_template("customer/dashboard.html")
-
-
 @app.route("/customer/shipments")
-@require_role("customer")
+@role_required("customer")
 def customer_shipments():
     return render_template("customer/shipments.html")
 
 
+# --------------------------------------------------
+# EMPLOYEE DASHBOARD
+# --------------------------------------------------
 @app.route("/employee/dashboard")
-@require_role("employee")
+@role_required("employee")
 def employee_dashboard():
-    return render_template("employee/dashboard.html")
-
+    return render_template(
+        "employee/dashboard.html",
+        employee_name=current_user.name
+    )
 
 @app.route("/employee/customers")
-@require_role("employee")
+@role_required("employee")
 def employee_customers():
     return render_template("employee/customers.html")
 
+
+# --------------------------------------------------
+# LOGOUT
+# --------------------------------------------------
+@app.route("/logout")
+@login_required
+def logout():
+    logout_user()
+    flash("You have been logged out.")
+    return redirect(url_for("login"))
+
+
+# --------------------------------------------------
+# RUN APPLICATION
+# --------------------------------------------------
 if __name__ == "__main__":
     app.run(
         host="127.0.0.1",

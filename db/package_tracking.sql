@@ -10,7 +10,7 @@ SET DEFINE OFF
 BEGIN
   FOR t IN (SELECT table_name FROM user_tables
              WHERE table_name IN ('SPECIAL_SHIPMENTS','RETURN_ORDERS','BILLING','CUSTOMER_ORDER',
-                                  'TRACKING','TRANSPORTATION','PACKAGE_SPECS','CUSTOMER', 'EMPLOYEES',
+                                  'TRACKING','TRANSPORTATION','PACKAGE_SPECS','CUSTOMER', 'EMPLOYEE',
                                   'WAREHOUSE')) LOOP
     EXECUTE IMMEDIATE 'DROP TABLE ' || t.table_name || ' CASCADE CONSTRAINTS PURGE';
   END LOOP;
@@ -402,8 +402,7 @@ CREATE INDEX ix_tracking_employee  ON Tracking ( employee_id );
 -- start_location / previous_location columns that would clash with names
 -- computed here.
 CREATE OR REPLACE VIEW v_latest_event AS
-SELECT tracking_id, pack
-age_id, transport_id, employee_id, warehouse_id,
+SELECT tracking_id, package_id, transport_id, employee_id, warehouse_id,
        current_location, next_location, event_type, event_time, first_location
   FROM ( SELECT t.tracking_id, t.package_id, t.transport_id, t.employee_id, t.warehouse_id,
                 t.current_location, t.next_location, t.event_type, t.event_time,
@@ -570,7 +569,7 @@ GRANT INSERT ON Customer_Order TO pdms_customer_role;
 GRANT INSERT ON Billing TO pdms_customer_role;
 GRANT INSERT ON Return_Orders TO pdms_customer_role;
 GRANT INSERT ON Special_Shipments TO pdms_customer_role;
-GRANT UPDATE (customer_name, phone_number, street_address, city, state, zip_code, password_hash) ON Customer TO pdms_customer_role;
+GRANT UPDATE (customer_name, phone_number, street_address, city, state_name, zip_code, password_hash) ON Customer TO pdms_customer_role;
 
 -- employees: read everything, record scans, add vehicles, handle returns.
 -- Scans are inserted only (the trigger refuses updates). Order delivery dates are
