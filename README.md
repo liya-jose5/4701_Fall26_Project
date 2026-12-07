@@ -52,13 +52,6 @@ _Git Repo Structure_
     └── ...                             # common pages for customers and employees
 ```
 
-## Project Guidelines
-#### _ER Diagram_: 
-develop an ER Model for the application. The ER Diagram can be included in the report as any type of image file.
-
-#### _Relational Schema_: 
-a translation of the ER Model into a relational schema implemented as an SQL script. In addition to defining tables and constraints, this script may include views or indexes where appropriate. Please upload the script as a simple text file.
-
 #### _Application_: 
 develop a web or desktop application that uses its relational schema. Please feel free to use GitHub or BitBucket to manage/exchange the source codes with your teammates.
 
