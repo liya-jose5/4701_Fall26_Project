@@ -9,9 +9,7 @@ from flask_login import (
     LoginManager, login_user, logout_user,
     login_required, current_user
 )
-from werkzeug.security import (
-    generate_password_hash, check_password_hash
-)
+from werkzeug.security import check_password_hash
 
 from config import Config
 from db.database import get_db_connection
@@ -45,63 +43,15 @@ def role_required(required_role):
 
 
 # --------------------------------------------------
-# USER REGISTRATION
+# HOME PAGE
 # --------------------------------------------------
-@app.route("/register", methods=["GET", "POST"])
-def register():
-    if request.method == "POST":
-        name = request.form["name"].strip()
-        email = request.form["email"].strip()
-        phone = request.form["phone"].strip()
-        password = request.form["password"]
-
-        # check for missing email or password
-        if not email or not password:
-            flash("Please enter your email and password.")
-            return render_template("partials/login.html")
-
-        if len(password) < 8:
-            flash("Password must be at least 8 characters.")
-            return render_template("partials/register.html")
-        password_hash = generate_password_hash(password)
-
-        db = get_db_connection("customer")
-        cursor = db.cursor()
-
-        try:
-            cursor.execute("""
-                INSERT INTO CUSTOMER
-                (customer_name, email, phone, password_hash)
-                VALUES (:name, :email, :phone, :password_hash)
-            """, {
-                "name": name,
-                "email": email,
-                "phone": phone,
-                "password_hash": password_hash
-            })
-            db.commit()
-            flash("Registration successful. Please log in.")
-            return redirect(url_for("login"))
-
-        except oracledb.IntegrityError:
-            db.rollback()
-            flash("This email is already registered.")
-
-        finally:
-            cursor.close()
-            db.close()
-    return render_template("partials/register.html")
-
-
-# --------------------------------------------------
-# CUSTOMER / EMPLOYEE LOGIN
-# --------------------------------------------------
-# home page 
 @app.route("/")
 def home():
     return redirect(url_for("login"))
 
-# login
+# --------------------------------------------------
+# CUSTOMER / EMPLOYEE LOGIN
+# --------------------------------------------------
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
@@ -109,11 +59,15 @@ def login():
         password = request.form.get("password", "")
         role = request.form.get("role", "")
 
-        # validate selected account type
+        # Validate selected account type
         if role not in ("customer", "employee"):
-            flash("Please select a valid account type.")
+            flash("Please select a valid account type.", "error")
             return render_template("partials/login.html")
 
+        if not email or not password:
+            flash("Please enter your email and password.", "error")
+            return render_template("partials/login.html")
+        
         db = None
         cursor = None
 
@@ -121,13 +75,13 @@ def login():
             db = get_db_connection(role)
             cursor = db.cursor()
 
-            # select oracle table
+            # Select Oracle table
             if role == "customer":
                 cursor.execute("""
                     SELECT customer_id,
                            customer_name,
                            password_hash
-                    FROM CUSTOMER
+                    FROM SYSTEM.CUSTOMER
                     WHERE LOWER(email) = LOWER(:email)
                 """, {"email": email})
 
@@ -137,36 +91,36 @@ def login():
                            employee_name,
                            password_hash,
                            is_active
-                    FROM EMPLOYEE
+                    FROM SYSTEM.EMPLOYEE
                     WHERE LOWER(email) = LOWER(:email)
                 """, {"email": email})
             user_data = cursor.fetchone()
 
-            # check if account exists
+            # Check if account exists
             if user_data is None:
                 flash("Invalid email or password.")
                 return render_template("partials/login.html")
 
-            # pull account info
+            # Pull account information
             user_id = user_data[0]
             name = user_data[1]
             password_hash = user_data[2]
 
-            # check employee account status
+            # Check employee account status
             if role == "employee" and str(user_data[3]).upper() != "Y":
                 flash("This employee account is inactive.")
                 return render_template("partials/login.html")
 
-            # verify pw
+            # Verify password
             if not check_password_hash(password_hash, password):
                 flash("Invalid email or password.")
                 return render_template("partials/login.html")
 
-            # create authenticated user
+            # Create authenticated user
             user = User(user_id, name, role)
             login_user(user)
 
-            # redirect based on account type
+            # Redirect based on account type
             if role == "customer":
                 return redirect(url_for("customer_dashboard"))
             return redirect(url_for("employee_dashboard"))
@@ -198,7 +152,10 @@ def customer_dashboard():
 @app.route("/customer/shipments")
 @role_required("customer")
 def customer_shipments():
-    return render_template("customer/shipments.html")
+    return render_template(
+        "customer/shipments.html",
+        customer_name=current_user.name
+    )
 
 
 # --------------------------------------------------
@@ -215,7 +172,10 @@ def employee_dashboard():
 @app.route("/employee/customers")
 @role_required("employee")
 def employee_customers():
-    return render_template("employee/customers.html")
+    return render_template(
+        "employee/customers.html",
+        employee_name=current_user.name
+    )
 
 
 # --------------------------------------------------

@@ -147,28 +147,6 @@
             font-size: 12px;
             color: #94a3b8;
         }
-
-            /* Create New Account Button */
-        .create-account-button {
-            display: block;
-            width: 65%;
-            margin: 12px auto 0;
-            padding: 9px;
-            background: white;
-            color: #2563eb;
-            border: 1px solid #2563eb;
-            border-radius: 7px;
-            font-size: 12px;
-            font-weight: bold;
-            text-align: center;
-            text-decoration: none;
-            cursor: pointer;
-            transition: 0.2s ease;
-        }
-
-        .create-account-button:hover {
-            background: #eff6ff;
-        }
     </style>
 </head>
 
@@ -184,26 +162,20 @@
 
         <!-- Role Toggle -->
         <div class="role-toggle">
-
             <button
                 type="button"
                 id="customerButton"
                 class="active"
                 onclick="selectRole('customer')">
-
                 Customer
-
             </button>
 
             <button
                 type="button"
                 id="employeeButton"
                 onclick="selectRole('employee')">
-
                 Employee
-
             </button>
-
         </div>
 
         <!-- Login Form -->
@@ -216,18 +188,20 @@
                 value="customer"
             >
 
-            <!-- Display Flask error messages -->
-            {% if error %}
-                <div class="error-message">
-                    {{ error }}
-                </div>
-            {% endif %}
+            <!-- Display login errors only -->
+            {% with messages = get_flashed_messages(category_filter=["error"]) %}
+                {% if messages %}
+                    {% for message in messages %}
+                        <div class="error-message">
+                            {{ message }}
+                        </div>
+                    {% endfor %}
+                {% endif %}
+            {% endwith %}
 
             <!-- Email -->
             <div class="form-group">
-
                 <label for="email">Email Address</label>
-
                 <input
                     type="email"
                     id="email"
@@ -235,14 +209,11 @@
                     placeholder="Enter your email"
                     required
                 >
-
             </div>
 
             <!-- Password -->
             <div class="form-group">
-
                 <label for="password">Password</label>
-
                 <input
                     type="password"
                     id="password"
@@ -250,32 +221,23 @@
                     placeholder="Enter your password"
                     required
                 >
-
             </div>
 
             <!-- Login Button -->
             <button type="submit" class="login-button">
                 Log In
             </button>
-
         </form>
-        <!-- Create New Account Button -->
-        <a href="{{ url_for('register') }}" class="create-account-button">
-            Create New Account
-        </a>
 
         <!-- Footer -->
         <div class="login-footer">
             Package Delivery Management System
         </div>
-
     </div>
 
     <!-- Toggle JavaScript -->
     <script>
-
         function selectRole(role) {
-
             const customerButton =
                 document.getElementById("customerButton");
 
@@ -298,7 +260,6 @@
                 employeeButton.classList.add("active");
             }
         }
-
     </script>
 
 </body>
