@@ -1,6 +1,6 @@
-
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport"
@@ -8,22 +8,28 @@
 
     <title>{% block title %}PDMS Dashboard{% endblock %}</title>
 
+    <!-- Sidebar CSS -->
     <link rel="stylesheet"
           href="{{ url_for('static', filename='css/sidebar.css') }}">
 
+    <!-- Additional Page-Specific CSS -->
     {% block styles %}{% endblock %}
 </head>
 
 <body>
 
-    {% if session.get('user_id') %}
+    <!-- Display Sidebar Only for Logged-In Users -->
+    {% if current_user.is_authenticated %}
         {% include 'partials/sidebar.html' %}
     {% endif %}
 
-    <main class="main-content">
+    <!-- Main Page Content -->
+    <main class="{% if current_user.is_authenticated %}main-content{% else %}auth-content{% endif %}">
         {% block content %}
         {% endblock %}
     </main>
 
+    <!-- Page-Specific JavaScript -->
+    {% block scripts %}{% endblock %}
 </body>
 </html>

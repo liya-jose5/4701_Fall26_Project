@@ -1,5 +1,4 @@
 <aside class="sidebar">
-
     <!-- Logo / Application Name -->
     <div class="sidebar-header">
         <h2>PDMS</h2>
@@ -20,9 +19,8 @@
 
     <!-- Navigation Links -->
     <nav class="sidebar-nav">
-
         {% if session.get('role') == 'customer' %}
-
+            <!-- CUSTOMER MENU -->
             <p class="nav-section-title">CUSTOMER MENU</p>
 
             <a href="{{ url_for('customer_dashboard') }}"
@@ -62,7 +60,7 @@
             </a>
 
         {% elif session.get('role') == 'employee' %}
-
+            <!-- EMPLOYEE MENU -->
             <p class="nav-section-title">EMPLOYEE MENU</p>
 
             <a href="{{ url_for('employee_dashboard') }}"
@@ -71,44 +69,24 @@
                 Dashboard
             </a>
 
-            <a href="{{ url_for('employee_customers') }}"
-               class="nav-link {% if request.endpoint == 'employee_customers' %}active{% endif %}">
+            <a href="{{ url_for('employee_customers_report') }}"
+               class="nav-link {% if request.endpoint == 'employee_customers_report' %}active{% endif %}">
                 <span class="nav-icon">♙</span>
-                Customers
+                Customers Report
             </a>
 
-            <a href="{{ url_for('employee_shipments') }}"
-               class="nav-link {% if request.endpoint == 'employee_shipments' %}active{% endif %}">
-                <span class="nav-icon">▣</span>
-                Shipments
+            <a href="{{ url_for('employee_billing') }}"
+               class="nav-link {% if request.endpoint == 'employee_billing' %}active{% endif %}">
+                <span class="nav-icon">$</span>
+                Billing
             </a>
 
-            <a href="{{ url_for('employee_tracking') }}"
-               class="nav-link {% if request.endpoint == 'employee_tracking' %}active{% endif %}">
-                <span class="nav-icon">➤</span>
-                Tracking Management
-            </a>
-
-            <a href="{{ url_for('employee_warehouse') }}"
-               class="nav-link {% if request.endpoint == 'employee_warehouse' %}active{% endif %}">
+            <a href="{{ url_for('employee_inventory') }}"
+               class="nav-link {% if request.endpoint == 'employee_inventory' %}active{% endif %}">
                 <span class="nav-icon">▤</span>
-                Warehouse
+                Inventory
             </a>
-
-            <a href="{{ url_for('employee_returns') }}"
-               class="nav-link {% if request.endpoint == 'employee_returns' %}active{% endif %}">
-                <span class="nav-icon">↩</span>
-                Return Management
-            </a>
-
-            <a href="{{ url_for('employee_reports') }}"
-               class="nav-link {% if request.endpoint == 'employee_reports' %}active{% endif %}">
-                <span class="nav-icon">▥</span>
-                Reports
-            </a>
-
         {% endif %}
-
     </nav>
 
     <!-- Logout -->
@@ -118,5 +96,4 @@
             Logout
         </a>
     </div>
-
 </aside>

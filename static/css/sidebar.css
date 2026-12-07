@@ -137,13 +137,18 @@
     color: white;
 }
 
-/* Main content must leave room for sidebar */
+/* main content must leave room for sidebar */
 .main-content {
     margin-left: 250px;
-    padding: 30px;
     min-height: 100vh;
-    background-color: #f8fafc;
-    box-sizing: border-box;
+    padding: 30px;
+}
+
+/* Pages without sidebar (login, logout) */
+.auth-content {
+    width: 100%;
+    min-height: 100vh;
+    margin-left: 0;
 }
 
 /* Smaller screens */
