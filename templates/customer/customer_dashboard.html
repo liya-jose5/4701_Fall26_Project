@@ -5,6 +5,19 @@
 
 {% block content %}
 
+{% include "partials/sidebar.html" %}
+
+<main class="main-content">
+
+    <h1>Customer Dashboard</h1>
+    <p>Welcome back, {{ current_user.name }}!</p>
+
+    <!-- Customer dashboard content goes here -->
+
+</main>
+
+{% endblock %}
+
 <h1>Customer Dashboard</h1>
 <p>Welcome back, {{ session.get('name') }}!</p>
 

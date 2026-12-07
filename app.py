@@ -55,9 +55,14 @@ def register():
         phone = request.form["phone"].strip()
         password = request.form["password"]
 
+        # check for missing email or password
+        if not email or not password:
+            flash("Please enter your email and password.")
+            return render_template("partials/login.html")
+
         if len(password) < 8:
             flash("Password must be at least 8 characters.")
-            return render_template("register.html")
+            return render_template("partials/register.html")
         password_hash = generate_password_hash(password)
 
         db = get_db_connection("customer")
@@ -85,14 +90,18 @@ def register():
         finally:
             cursor.close()
             db.close()
-    return render_template("register.html")
+    return render_template("partials/register.html")
 
 
 # --------------------------------------------------
 # CUSTOMER / EMPLOYEE LOGIN
 # --------------------------------------------------
+# home page 
+@app.route("/")
+def home():
+    return redirect(url_for("login"))
 
-@app.route("/", methods=["GET", "POST"])
+# login
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
@@ -144,7 +153,7 @@ def login():
             password_hash = user_data[2]
 
             # check employee account status
-            if role == "employee" and user_data[3] != "Y":
+            if role == "employee" and str(user_data[3]).upper() != "Y":
                 flash("This employee account is inactive.")
                 return render_template("partials/login.html")
 

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% block title %}Employee Dashboard | PDMS{% endblock %}
+
+{% block content %}
+
+{% include "partials/sidebar.html" %}
+
+<main class="main-content">
+
+    <h1>Employee Dashboard</h1>
+    <p>Welcome back, {{ current_user.name }}!</p>
+
+    <!-- Employee dashboard content goes here -->
+
+</main>
+
+{% endblock %}
