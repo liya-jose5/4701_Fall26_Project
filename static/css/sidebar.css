@@ -161,3 +161,26 @@
         margin-left: 210px;
     }
 }
+
+
+/* app wide font*/
+html,
+body {
+    font-family: 'Roboto', sans-serif;
+}
+
+/* Apply Roboto to all dashboard elements */
+body,
+body h1,
+body h2,
+body h3,
+body h4,
+body p,
+body span,
+body a,
+body button,
+body input,
+body select,
+body textarea {
+    font-family: 'Roboto', sans-serif;
+}
