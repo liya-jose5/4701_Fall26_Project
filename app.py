@@ -383,9 +383,161 @@ def employee_customers_report():
 @app.route("/employee/billing")
 @role_required("employee")
 def employee_billing():
+    connection = None
+    cursor = None
+    yearly_billing = []
+    billing_by_type = {
+        "regular": 0,
+        "infrequent": 0
+    }
+    cost_comparison = {
+        "billing": 0,
+        "returns": 0
+    }
+    billing_records = []
+
+    try:
+        connection = get_db_connection("employee")
+        cursor = connection.cursor()
+
+        # =================================
+        # 1. YEARLY BILLING
+        # =================================
+        cursor.execute("""
+            SELECT
+                EXTRACT(YEAR FROM BILLING_DATE) AS BILLING_YEAR,
+                NVL(SUM(AMOUNT), 0) AS TOTAL_BILLING
+            FROM SYSTEM.BILLING
+            WHERE BILLING_DATE IS NOT NULL
+            GROUP BY EXTRACT(YEAR FROM BILLING_DATE)
+            ORDER BY BILLING_YEAR
+        """)
+
+        yearly_billing = [
+            {
+                "year": int(row[0]),
+                "amount": float(row[1] or 0)
+            }
+            for row in cursor.fetchall()
+        ]
+
+        # =================================
+        # 2. BILLING BY CUSTOMER TYPE
+        # =================================
+        cursor.execute("""
+            SELECT
+                LOWER(CUSTOMER_TYPE) AS CUSTOMER_TYPE,
+                NVL(SUM(B.AMOUNT), 0) AS TOTAL_BILLING
+            FROM SYSTEM.CUSTOMER C
+            LEFT JOIN SYSTEM.BILLING B
+                ON C.CUSTOMER_ID = B.CUSTOMER_ID
+            GROUP BY LOWER(CUSTOMER_TYPE)
+        """)
+
+        for row in cursor.fetchall():
+            customer_type = (row[0] or "").lower()
+            amount = float(row[1] or 0)
+            if customer_type == "regular":
+                billing_by_type["regular"] = amount
+            elif customer_type == "infrequent":
+                billing_by_type["infrequent"] = amount
+
+        # =================================
+        # 3. BILLING VS. RETURN COSTS
+        # =================================
+        cursor.execute("""
+            SELECT
+                (
+                    SELECT NVL(SUM(AMOUNT), 0)
+                    FROM SYSTEM.BILLING
+                ) AS TOTAL_BILLING,
+
+                (
+                    SELECT NVL(SUM(REFUND_AMOUNT), 0)
+                    FROM SYSTEM.RETURN_ORDERS
+                ) AS TOTAL_RETURNS
+
+            FROM DUAL
+        """)
+
+        row = cursor.fetchone()
+        cost_comparison = {
+            "billing": float(row[0] or 0),
+            "returns": float(row[1] or 0)
+        }
+
+        # =================================
+        # 4. BILLING INFORMATION TABLE
+        # =================================
+        cursor.execute("""
+            WITH return_stats AS (
+                SELECT
+                    ORDER_ID,
+                    MAX(RETURN_DATE) AS RETURN_DATE,
+                    SUM(NVL(REFUND_AMOUNT, 0)) AS TOTAL_REFUND,
+                    LISTAGG(RETURN_STATUS, ', ')
+                        WITHIN GROUP (ORDER BY RETURN_DATE)
+                        AS RETURN_STATUS
+                FROM SYSTEM.RETURN_ORDERS
+                GROUP BY ORDER_ID
+            )
+
+            SELECT
+                B.BILLING_ID,
+                B.BILLING_DATE,
+                B.BILLING_TYPE,
+                B.PREPAID,
+                B.CARD_LAST4,
+                B.AMOUNT,
+                B.PAYMENT_STATUS,
+
+                C.CUSTOMER_ID,
+                C.CUSTOMER_NAME,
+                C.CUSTOMER_TYPE,
+
+                CO.ORDER_ID,
+                CO.ORDER_DATE,
+                CO.DELIVERY_DATE,
+
+                RS.RETURN_DATE,
+                NVL(RS.TOTAL_REFUND, 0) AS REFUND_AMOUNT,
+                NVL(RS.RETURN_STATUS, 'N/A') AS RETURN_STATUS
+
+            FROM SYSTEM.BILLING B
+
+            LEFT JOIN SYSTEM.CUSTOMER C
+                ON B.CUSTOMER_ID = C.CUSTOMER_ID
+
+            LEFT JOIN SYSTEM.CUSTOMER_ORDER CO
+                ON B.ORDER_ID = CO.ORDER_ID
+
+            LEFT JOIN return_stats RS
+                ON CO.ORDER_ID = RS.ORDER_ID
+
+            ORDER BY B.BILLING_DATE DESC, B.BILLING_ID DESC
+        """)
+        columns = [column[0].lower() for column in cursor.description]
+        billing_records = [
+            dict(zip(columns, row))
+            for row in cursor.fetchall()
+        ]
+
+    except Exception:
+        app.logger.exception("Error loading employee billing report")
+        flash("Unable to load the billing report.", "error")
+    finally:
+        if cursor:
+            cursor.close()
+        if connection:
+            connection.close()
+
     return render_template(
         "employee/billing.html",
-        employee_name=current_user.name
+        employee_name=current_user.name,
+        yearly_billing=yearly_billing,
+        billing_by_type=billing_by_type,
+        cost_comparison=cost_comparison,
+        billing_records=billing_records
     )
 
 # --------------------------------------------------

@@ -50,9 +50,9 @@
 
     </div>
 
-
-    <!-- CUSTOMER TABLE -->
+    <!-- CUSTOMER TABLE SECTION -->
     <div class="customer-table-section">
+        <!-- TABLE HEADER -->
         <div class="table-header">
             <div>
                 <h2>Customer Information</h2>
@@ -64,17 +64,102 @@
                     customers
                 </p>
             </div>
-
-            <div class="table-actions">
-                <button type="button" id="clearFilters">
-                    Clear Filters
-                </button>
-            </div>
-
         </div>
 
+        <!-- FILTER SECTION -->
+        <div class="filter-section">
+
+            <div class="filter-section-header">
+                <div>
+                    <h3>Filter Customers</h3>
+                    <p>Use the filters below to narrow down customer records.</p>
+                </div>
+
+                <div class="filter-actions">
+                    <button type="button" id="applyFilters">
+                        Apply Filters
+                    </button>
+
+                    <button type="button" id="clearFilters">
+                        Clear Filters
+                    </button>
+                </div>
+            </div>
+
+            <div class="filter-controls">
+
+                <!-- CUSTOMER TYPE FILTER -->
+                <div class="filter-group">
+                    <label for="customerTypeFilter">
+                        Customer Type
+                    </label>
+
+                    <select
+                        id="customerTypeFilter"
+                        class="column-filter"
+                        data-column="8">
+
+                        <option value="">All Types</option>
+                        <option value="regular">Regular</option>
+                        <option value="infrequent">Infrequent</option>
+
+                    </select>
+                </div>
+
+                <!-- Number of Orders FILTER -->
+                <div class="filter-group">
+                    <label for="ordersFilter">
+                        Number of Orders
+                    </label>
+
+                    <input
+                        type="number"
+                        id="ordersFilter"
+                        class="column-filter"
+                        data-column="10"
+                        placeholder="Enter number of orders"
+                        min="0">
+                </div>
+
+                <!-- Number of Returns FILTER -->
+                <div class="filter-group">
+                    <label for="returnsFilter">
+                        Number of Returns
+                    </label>
+
+                    <input
+                        type="number"
+                        id="returnsFilter"
+                        class="column-filter"
+                        data-column="11"
+                        placeholder="Enter number of returns"
+                        min="0">
+                </div>
+
+                <!-- Amount BILLED FILTER -->
+                <div class="filter-group">
+                    <label for="billingFilter">
+                        Amount Billed ($)
+                    </label>
+
+                    <input
+                        type="number"
+                        id="billingFilter"
+                        class="column-filter"
+                        data-column="12"
+                        placeholder="Enter billing amount"
+                        min="0"
+                        step="0.01">
+                </div>
+
+            </div>
+        </div>
+
+        <!-- CUSTOMER TABLE -->
         <div class="table-wrapper">
+
             <table class="customer-table" id="customerTable">
+
                 <thead>
                     <tr>
                         <th>Customer ID</th>
@@ -90,66 +175,6 @@
                         <th>Total Orders</th>
                         <th>Total Returns</th>
                         <th>Total Billed</th>
-                    </tr>
-
-                    <!-- COLUMN FILTERS -->
-                    <tr class="filter-row">
-
-                        {% for placeholder in [
-                            'Filter ID',
-                            'Filter name',
-                            'Filter email',
-                            'Filter phone',
-                            'Filter address',
-                            'Filter city',
-                            'Filter state',
-                            'Filter ZIP'
-                        ] %}
-                        <th>
-                            <input class="column-filter"
-                                   data-column="{{ loop.index0 }}"
-                                   placeholder="{{ placeholder }}">
-                        </th>
-                        {% endfor %}
-
-                        <th>
-                            <select class="column-filter" data-column="8">
-                                <option value="">All Types</option>
-                                <option value="regular">Regular</option>
-                                <option value="infrequent">Infrequent</option>
-                            </select>
-                        </th>
-
-                        <th>
-                            <input type="date"
-                                   class="column-filter"
-                                   data-column="9">
-                        </th>
-
-                        <th>
-                            <input type="number"
-                                   class="column-filter"
-                                   data-column="10"
-                                   placeholder="Orders"
-                                   min="0">
-                        </th>
-
-                        <th>
-                            <input type="number"
-                                   class="column-filter"
-                                   data-column="11"
-                                   placeholder="Returns"
-                                   min="0">
-                        </th>
-
-                        <th>
-                            <input type="number"
-                                   class="column-filter"
-                                   data-column="12"
-                                   placeholder="Billing"
-                                   min="0"
-                                   step="0.01">
-                        </th>
                     </tr>
                 </thead>
 
@@ -198,7 +223,6 @@
             </table>
         </div>
     </div>
-
 </div>
 
 {% endblock %}

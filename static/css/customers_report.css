@@ -52,6 +52,11 @@
     width: 100%;
 }
 
+.chart-container canvas {
+    width: 100% !important;
+    height: 100% !important;
+}
+
 /* CUSTOMER TABLE */
 
 .customer-table-section {
@@ -156,6 +161,130 @@
 
 .column-filter:focus {
     border-color: #3978c5;
+}
+
+
+/* FILTER SECTION */
+.filter-section {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 20px;
+    margin-bottom: 20px;
+}
+
+.filter-section-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 15px;
+    margin-bottom: 20px;
+}
+
+.filter-section-header h3 {
+    margin: 0 0 5px;
+    color: #1e293b;
+    font-size: 18px;
+}
+
+.filter-section-header p {
+    margin: 0;
+    color: #64748b;
+    font-size: 13px;
+}
+
+.filter-controls {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.filter-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.filter-group label {
+    color: #334155;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.filter-group input,
+.filter-group select {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #ffffff;
+    color: #334155;
+    font-size: 13px;
+}
+
+.filter-group input:focus,
+.filter-group select:focus {
+    outline: none;
+    border-color: #2563eb;
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+}
+
+/* FILTER ACTION BUTTONS */
+.filter-actions {
+    display: flex;
+    gap: 10px;
+}
+
+#applyFilters,
+#clearFilters {
+    padding: 9px 15px;
+    border: none;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+#applyFilters {
+    background: #2563eb;
+    color: #ffffff;
+}
+
+#applyFilters:hover {
+    background: #1d4ed8;
+}
+
+#clearFilters {
+    background: #e2e8f0;
+    color: #334155;
+}
+
+#clearFilters:hover {
+    background: #cbd5e1;
+}
+
+@media (max-width: 550px) {
+    .filter-actions {
+        width: 100%;
+    }
+}
+
+/* RESPONSIVE FILTER LAYOUT */
+@media (max-width: 900px) {
+    .filter-controls {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 550px) {
+    .filter-section-header {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .filter-controls {
+        grid-template-columns: 1fr;
+    }
 }
 
 /* CUSTOMER TYPE BADGES */

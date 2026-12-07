@@ -1,16 +1,335 @@
 {% extends "base.html" %}
 
-{% block title %}Employee Dashboard | PDMS{% endblock %}
+{% block title %}Billing Report | PDMS{% endblock %}
+
+{% block styles %}
+<link rel="stylesheet"
+      href="{{ url_for('static', filename='css/billing.css') }}">
+{% endblock %}
+
 
 {% block content %}
 
-{% include "partials/sidebar.html" %}
+<div class="report-container">
 
-<main class="main-content">
+    <!-- PAGE HEADER -->
+    <div class="report-header">
+        <h1>Billing Report</h1>
+    </div>
 
-    <h1>Billing</h1>
-    <!-- Employee billing content goes here -->
 
-</main>
+    <!-- THREE CHART CARDS -->
+    <div class="report-cards">
+
+        <!-- YEARLY BILLING -->
+        <div class="report-card">
+            <h3>Yearly Billing</h3>
+            <p class="card-description">
+                Total billing amounts by year
+            </p>
+
+            <div class="chart-container">
+                <canvas id="yearlyBillingChart"></canvas>
+            </div>
+        </div>
+
+
+        <!-- BILLING BY CUSTOMER TYPE -->
+        <div class="report-card">
+            <h3>Billing by Customer Type</h3>
+            <p class="card-description">
+                Regular vs. infrequent customers
+            </p>
+
+            <div class="chart-container">
+                <canvas id="billingTypeChart"></canvas>
+            </div>
+        </div>
+
+
+        <!-- ORDERS VS RETURNS -->
+        <div class="report-card">
+            <h3>Orders vs. Returns Costs</h3>
+            <p class="card-description">
+                Total billing compared with refund amounts
+            </p>
+
+            <div class="chart-container">
+                <canvas id="orderReturnChart"></canvas>
+            </div>
+        </div>
+
+    </div>
+
+
+    <!-- BILLING TABLE SECTION -->
+    <div class="billing-table-section">
+
+        <!-- TABLE HEADER -->
+        <div class="table-header">
+            <div>
+                <h2>Billing Information</h2>
+
+                <p class="billing-count">
+                    Showing
+                    <span id="visibleCount">{{ billing_records|length }}</span>
+                    of
+                    <span id="totalCount">{{ billing_records|length }}</span>
+                    billing records
+                </p>
+            </div>
+        </div>
+
+
+        <!-- FILTER SECTION -->
+        <div class="filter-section">
+
+            <div class="filter-section-header">
+                <div>
+                    <h3>Filter Billing Records</h3>
+                    <p>
+                        Use the filters below to narrow down billing records.
+                    </p>
+                </div>
+
+                <div class="filter-actions">
+
+                    <button type="button" id="applyFilters">
+                        Apply Filters
+                    </button>
+
+                    <button type="button" id="clearFilters">
+                        Clear Filters
+                    </button>
+
+                </div>
+            </div>
+
+
+            <div class="filter-controls">
+
+                <!-- CUSTOMER TYPE -->
+                <div class="filter-group">
+                    <label for="customerTypeFilter">
+                        Customer Type
+                    </label>
+
+                    <select
+                        id="customerTypeFilter"
+                        class="billing-filter"
+                        data-column="5">
+
+                        <option value="">All Types</option>
+                        <option value="regular">Regular</option>
+                        <option value="infrequent">Infrequent</option>
+
+                    </select>
+                </div>
+
+
+                <!-- PAYMENT STATUS -->
+                <div class="filter-group">
+                    <label for="paymentStatusFilter">
+                        Payment Status
+                    </label>
+
+                    <select
+                        id="paymentStatusFilter"
+                        class="billing-filter"
+                        data-column="6">
+
+                        <option value="">All Statuses</option>
+                        <option value="paid">Paid</option>
+                        <option value="pending">Pending</option>
+                        <option value="failed">Failed</option>
+
+                    </select>
+                </div>
+
+
+                <!-- BILLING TYPE -->
+                <div class="filter-group">
+                    <label for="billingTypeFilter">
+                        Billing Type
+                    </label>
+
+                    <select
+                        id="billingTypeFilter"
+                        class="billing-filter"
+                        data-column="2">
+
+                        <option value="">All Billing Types</option>
+                        <option value="monthly">Monthly</option>
+                        <option value="prepaid">Prepaid</option>
+
+                    </select>
+                </div>
+
+
+                <!-- RETURN STATUS -->
+                <div class="filter-group">
+                    <label for="returnStatusFilter">
+                        Return Status
+                    </label>
+
+                    <select
+                        id="returnStatusFilter"
+                        class="billing-filter"
+                        data-column="15">
+
+                        <option value="">All Return Statuses</option>
+                        <option value="requested">Requested</option>
+                        <option value="approved">Approved</option>
+                        <option value="rejected">Rejected</option>
+                        <option value="completed">Completed</option>
+                        <option value="n/a">No Return</option>
+
+                    </select>
+                </div>
+
+            </div>
+        </div>
+
+
+        <!-- BILLING TABLE -->
+        <div class="table-wrapper">
+
+            <table class="billing-table" id="billingTable">
+
+                <thead>
+                    <tr>
+                        <th>Billing ID</th>
+                        <th>Billing Date</th>
+                        <th>Billing Type</th>
+                        <th>Customer ID</th>
+                        <th>Customer Name</th>
+                        <th>Customer Type</th>
+                        <th>Payment Status</th>
+                        <th>Amount ($)</th>
+                        <th>Order ID</th>
+                        <th>Order Date</th>
+                        <th>Delivery Date</th>
+                        <th>Prepaid</th>
+                        <th>Card Last 4</th>
+                        <th>Return Date</th>
+                        <th>Refund Amount ($)</th>
+                        <th>Return Status</th>
+                    </tr>
+                </thead>
+
+
+                <tbody>
+
+                    {% for record in billing_records %}
+
+                    <tr>
+                        <td>{{ record.billing_id }}</td>
+
+                        <td>
+                            {{ record.billing_date or 'N/A' }}
+                        </td>
+
+                        <td>
+                            {{ record.billing_type or 'N/A' }}
+                        </td>
+
+                        <td>
+                            {{ record.customer_id or 'N/A' }}
+                        </td>
+
+                        <td>
+                            {{ record.customer_name or 'N/A' }}
+                        </td>
+
+                        <td>
+                            {{ record.customer_type or 'N/A' }}
+                        </td>
+
+                        <td>
+                            <span class="status-badge {{ (record.payment_status or 'unknown')|lower }}">
+                                {{ record.payment_status or 'N/A' }}
+                            </span>
+                        </td>
+
+                        <td data-sort-value="{{ record.amount or 0 }}">
+                            {{ "%.2f"|format(record.amount or 0) }}
+                        </td>
+
+                        <td>
+                            {{ record.order_id or 'N/A' }}
+                        </td>
+
+                        <td>
+                            {{ record.order_date or 'N/A' }}
+                        </td>
+
+                        <td>
+                            {{ record.delivery_date or 'N/A' }}
+                        </td>
+
+                        <td>
+                            {{ record.prepaid or 'N/A' }}
+                        </td>
+
+                        <td>
+                            {{ record.card_last4 or 'N/A' }}
+                        </td>
+
+                        <td>
+                            {{ record.return_date or 'N/A' }}
+                        </td>
+
+                        <td data-sort-value="{{ record.refund_amount or 0 }}">
+                            {{ "%.2f"|format(record.refund_amount or 0) }}
+                        </td>
+
+                        <td>
+                            {{ record.return_status or 'N/A' }}
+                        </td>
+                    </tr>
+
+                    {% else %}
+
+                    <tr>
+                        <td colspan="16" class="no-results">
+                            No billing records found.
+                        </td>
+                    </tr>
+
+                    {% endfor %}
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+{% endblock %}
+
+
+{% block scripts %}
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
+
+<script src="{{ url_for('static', filename='js/billing.js') }}"></script>
+<script>
+    window.billingReportData = {
+        yearlyBilling: {{ yearly_billing|default([], true)|tojson }},
+
+        regularBilling: {{ billing_by_type.get('regular', 0)|tojson }},
+        infrequentBilling: {{ billing_by_type.get('infrequent', 0)|tojson }},
+
+        totalBilling: {{ cost_comparison.get('billing', 0)|tojson }},
+        totalReturns: {{ cost_comparison.get('returns', 0)|tojson }}
+    };
+</script>
+
+<script src="{{ url_for('static', filename='js/billing.js') }}"></script>
 
 {% endblock %}

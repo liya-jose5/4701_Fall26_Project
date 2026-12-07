@@ -1,282 +1,374 @@
 document.addEventListener("DOMContentLoaded", function () {
-
-    // FLASK DATA
+    // =================================
+    // CHECK CHART.JS AND FLASK DATA
+    // =================================
+    if (typeof Chart === "undefined") {
+        console.error("Chart.js failed to load.");
+        return;
+    }
     const reportData = window.customerReportData;
+    if (!reportData) {
+        console.error("Customer report data is missing.");
+        return;
+    }
+
+    console.log("Customer Report Data:", reportData);
+    // Convert values to numbers
+    const regularCustomers = Number(reportData.regularCustomers) || 0;
+    const infrequentCustomers = Number(reportData.infrequentCustomers) || 0;
+
+    const monthlyOrders = Number(reportData.monthlyOrders) || 0;
+    const monthlyReturns = Number(reportData.monthlyReturns) || 0;
+
+    const regularBilling = Number(reportData.regularBilling) || 0;
+    const infrequentBilling = Number(reportData.infrequentBilling) || 0;
+
+
     // =================================
     // GRAPH 1: CUSTOMER DISTRIBUTION
     // =================================
-    const regularCustomers = reportData.regularCustomers;
-    const infrequentCustomers = reportData.infrequentCustomers;
-    const totalCustomers =
-        regularCustomers + infrequentCustomers;
+    const customerTypeCanvas =
+        document.getElementById("customerTypeChart");
+    if (customerTypeCanvas) {
+        const totalCustomers =
+            regularCustomers + infrequentCustomers;
 
-    new Chart(document.getElementById("customerTypeChart"), {
-        type: "pie",
+        new Chart(customerTypeCanvas, {
+            type: "pie",
 
-        data: {
-            labels: [
-                "Regular Customers",
-                "Infrequent Customers"
-            ],
-
-            datasets: [{
-                data: [
-                    regularCustomers,
-                    infrequentCustomers
+            data: {
+                labels: [
+                    "Regular Customers",
+                    "Infrequent Customers"
                 ],
 
-                backgroundColor: [
-                    "#3978c5",
-                    "#e8a23b"
-                ],
+                datasets: [{
+                    data: [
+                        regularCustomers,
+                        infrequentCustomers
+                    ],
 
-                borderWidth: 2,
-                borderColor: "#ffffff"
-            }]
-        },
+                    backgroundColor: [
+                        "#3978c5",
+                        "#e8a23b"
+                    ],
 
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
+                    borderWidth: 2,
+                    borderColor: "#ffffff"
+                }]
+            },
 
-            plugins: {
-                legend: {
-                    position: "bottom"
-                },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
 
-                tooltip: {
-                    callbacks: {
-                        label: function(context) {
-                            const value = context.raw;
+                plugins: {
+                    legend: {
+                        position: "bottom"
+                    },
 
-                            const percentage = totalCustomers > 0
-                                ? ((value / totalCustomers) * 100).toFixed(1)
-                                : 0;
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
 
-                            return context.label + ": " +
-                                value + " (" + percentage + "%)";
+                                const value = context.raw;
+
+                                const percentage = totalCustomers > 0
+                                    ? ((value / totalCustomers) * 100).toFixed(1)
+                                    : 0;
+
+                                return context.label + ": " +
+                                    value + " (" + percentage + "%)";
+                            }
                         }
                     }
                 }
             }
-        }
-    });
+        });
+    }
 
 
     // =================================
     // GRAPH 2: MONTHLY ACTIVITY
     // =================================
+    const monthlyCanvas =
+        document.getElementById("monthlyActivityChart");
+    if (monthlyCanvas) {
+        new Chart(monthlyCanvas, {
+            type: "bar",
 
-    const monthlyOrders = reportData.monthlyOrders;
-    const monthlyReturns = reportData.monthlyReturns;
+            data: {
+                labels: ["Current Month"],
 
-    new Chart(document.getElementById("monthlyActivityChart"), {
-        type: "bar",
+                datasets: [
+                    {
+                        label: "Orders",
+                        data: [monthlyOrders],
+                        backgroundColor: "#3978c5",
+                        borderRadius: 6
+                    },
 
-        data: {
-            labels: ["Current Month"],
-
-            datasets: [
-                {
-                    label: "Orders",
-                    data: [monthlyOrders],
-                    backgroundColor: "#3978c5",
-                    borderRadius: 6
-                },
-
-                {
-                    label: "Returns",
-                    data: [monthlyReturns],
-                    backgroundColor: "#e8a23b",
-                    borderRadius: 6
-                }
-            ]
-        },
-
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-
-            scales: {
-                y: {
-                    beginAtZero: true,
-
-                    ticks: {
-                        precision: 0
+                    {
+                        label: "Returns",
+                        data: [monthlyReturns],
+                        backgroundColor: "#e8a23b",
+                        borderRadius: 6
                     }
-                }
+                ]
             },
 
-            plugins: {
-                legend: {
-                    position: "bottom"
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+
+                scales: {
+                    y: {
+                        beginAtZero: true,
+
+                        ticks: {
+                            precision: 0
+                        }
+                    }
+                },
+
+                plugins: {
+                    legend: {
+                        position: "bottom"
+                    }
                 }
             }
-        }
-    });
+        });
+    }
 
 
     // =================================
     // GRAPH 3: BILLING BY CUSTOMER TYPE
     // =================================
+    const billingCanvas =
+        document.getElementById("billingChart");
+    if (billingCanvas) {
+        new Chart(billingCanvas, {
+            type: "bar",
 
-    const regularBilling = reportData.regularBilling;
-    const infrequentBilling = reportData.infrequentBilling;
-
-    new Chart(document.getElementById("billingChart"), {
-        type: "bar",
-
-        data: {
-            labels: [
-                "Regular Customers",
-                "Infrequent Customers"
-            ],
-
-            datasets: [{
-                label: "Total Billing ($)",
-
-                data: [
-                    regularBilling,
-                    infrequentBilling
+            data: {
+                labels: [
+                    "Regular Customers",
+                    "Infrequent Customers"
                 ],
 
-                backgroundColor: [
-                    "#3978c5",
-                    "#e8a23b"
-                ],
+                datasets: [{
+                    label: "Total Billing ($)",
 
-                borderRadius: 6
-            }]
-        },
+                    data: [
+                        regularBilling,
+                        infrequentBilling
+                    ],
 
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
+                    backgroundColor: [
+                        "#3978c5",
+                        "#e8a23b"
+                    ],
 
-            scales: {
-                y: {
-                    beginAtZero: true,
-
-                    ticks: {
-                        callback: function(value) {
-                            return "$" + value;
-                        }
-                    }
-                }
+                    borderRadius: 6
+                }]
             },
 
-            plugins: {
-                legend: {
-                    display: false
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+
+                scales: {
+                    y: {
+                        beginAtZero: true,
+
+                        ticks: {
+                            callback: function(value) {
+                                return "$" + value;
+                            }
+                        }
+                    }
+                },
+
+                plugins: {
+                    legend: {
+                        display: false
+                    }
                 }
             }
-        }
-    });
+        });
+    }
 
 
     // =================================
-    // INDIVIDUAL COLUMN FILTERING
+    // CUSTOMER TABLE FILTERING
     // =================================
-
     const filterInputs =
         document.querySelectorAll(".column-filter");
 
     const customerTable =
         document.getElementById("customerTable");
 
-    const customerRows =
-        customerTable.querySelectorAll("tbody tr");
+    if (customerTable) {
+        const customerRows =
+            customerTable.querySelectorAll("tbody tr");
 
-    function filterCustomers() {
-        let visibleRows = 0;
-        customerRows.forEach(row => {
-            const cells = row.querySelectorAll("td");
-            if (cells.length !== 13) {
-                return;
-            }
-            let showRow = true;
-            filterInputs.forEach(input => {
-                const columnIndex =
-                    parseInt(input.dataset.column);
-                const filterValue =
-                    input.value.trim().toLowerCase();
-                if (!filterValue) {
+
+        // =================================
+        // APPLY CUSTOMER FILTERS
+        // =================================
+        function filterCustomers() {
+            let visibleRows = 0;
+            customerRows.forEach(row => {
+                const cells = row.querySelectorAll("td");
+                // Skip empty-state row
+                if (cells.length !== 13) {
                     return;
                 }
+                let showRow = true;
+                filterInputs.forEach(input => {
+                    const columnIndex =
+                        Number(input.dataset.column);
 
-                const cell = cells[columnIndex];
-                const cellValue =
-                    cell.textContent.trim().toLowerCase();
+                    const filterValue =
+                        input.value.trim().toLowerCase();
 
-                // Customer type filter
-                if (columnIndex === 8) {
-                    if (!cellValue.includes(filterValue)) {
-                        showRow = false;
+                    // Ignore empty filters
+                    if (!filterValue) {
+                        return;
                     }
-                }
 
-                // Date filter
-                else if (columnIndex === 9) {
-                    const dateValue =
-                        cell.dataset.sortValue || "";
-                    if (dateValue !== filterValue) {
-                        showRow = false;
+                    const cell = cells[columnIndex];
+                    const cellValue =
+                        cell.textContent.trim().toLowerCase();
+
+
+                    // Customer Type: Column 8
+                    if (columnIndex === 8) {
+                        if (cellValue !== filterValue) {
+                            showRow = false;
+                        }
                     }
-                }
 
-                // Numeric filters
-                else if ([10, 11, 12].includes(columnIndex)) {
-                    const numericValue =
-                        parseFloat(
-                            cell.textContent.replace(/[$,]/g, "")
+
+                    // Number of Orders: Column 10
+                    else if (columnIndex === 10) {
+                        const numericValue = Number(
+                            cell.textContent.trim()
                         );
-                    if (
-                        Number.isNaN(numericValue) ||
-                        numericValue !== Number(filterValue)
-                    ) {
-                        showRow = false;
+                        if (numericValue !== Number(filterValue)) {
+                            showRow = false;
+                        }
                     }
+
+
+                    // Number of Returns: Column 11
+                    else if (columnIndex === 11) {
+                        const numericValue = Number(
+                            cell.textContent.trim()
+                        );
+                        if (numericValue !== Number(filterValue)) {
+                            showRow = false;
+                        }
+                    }
+
+
+                    // Billing Amount: Column 12
+                    else if (columnIndex === 12) {
+                        const numericValue = Number(
+                            cell.textContent.replace(/[$,]/g, "").trim()
+                        );
+                        if (
+                            Number.isNaN(numericValue) ||
+                            numericValue !== Number(filterValue)
+                        ) {
+                            showRow = false;
+                        }
+                    }
+
+                });
+
+
+                // Show or hide customer row
+                row.style.display = showRow ? "" : "none";
+                if (showRow) {
+                    visibleRows++;
                 }
 
-                // Text filters
-                else {
-                    if (!cellValue.includes(filterValue)) {
-                        showRow = false;
+            });
+
+
+            // =================================
+            // UPDATE VISIBLE CUSTOMER COUNT
+            // =================================
+            const visibleCount =
+                document.getElementById("visibleCount");
+
+            if (visibleCount) {
+                visibleCount.textContent = visibleRows;
+            }
+
+        }
+
+
+        // =================================
+        // APPLY FILTERS BUTTON
+        // =================================
+        const applyButton =
+            document.getElementById("applyFilters");
+        if (applyButton) {
+            applyButton.addEventListener("click", function() {
+                filterCustomers();
+            });
+
+        }
+
+
+        // =================================
+        // CLEAR ALL FILTERS
+        // =================================
+
+        const clearButton = document.getElementById("clearFilters");
+        if (clearButton) {
+            clearButton.addEventListener("click", function(event) {
+                event.preventDefault();
+                // Reset all four filter inputs
+                filterInputs.forEach(input => {
+                    input.value = "";
+                });
+
+                // Restore all customer rows
+                customerRows.forEach(row => {
+                    const cells = row.querySelectorAll("td");
+                    // Skip the empty-state row
+                    if (cells.length === 13) {
+                        row.style.display = "";
                     }
+                });
+
+                // Reset visible customer count
+                const visibleCount =
+                    document.getElementById("visibleCount");
+                if (visibleCount) {
+                    visibleCount.textContent =
+                        document.querySelectorAll(
+                            "#customerTable tbody tr"
+                        ).length -
+                        (customerTable.querySelector(
+                            "tbody .no-results"
+                        ) ? 1 : 0);
                 }
             });
 
-            row.style.display = showRow ? "" : "none";
+        }
 
-            if (showRow) {
-                visibleRows++;
-            }
-        });
+        const clearButton =
+            document.getElementById("clearFilters");
+        if (clearButton) {
+            clearButton.addEventListener("click", function() {
+                resetFilters();
+            });
+        }
 
-        document.getElementById("visibleCount").textContent =
-            visibleRows;
     }
 
-
-    // Apply filters whenever an input changes
-    filterInputs.forEach(input => {
-        input.addEventListener("input", filterCustomers);
-        input.addEventListener("change", filterCustomers);
-    });
-
-
-    // =================================
-    // CLEAR ALL FILTERS
-    // =================================
-
-    function resetFilters() {
-        filterInputs.forEach(input => {
-            input.value = "";
-        });
-        filterCustomers();
-    }
-
-    // Connect the Clear Filters button
-    document.getElementById("clearFilters")
-        .addEventListener("click", resetFilters);
 });
