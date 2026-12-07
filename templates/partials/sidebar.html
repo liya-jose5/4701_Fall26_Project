@@ -8,79 +8,76 @@
     <!-- User Information -->
     <div class="sidebar-user">
         <div class="user-avatar">
-            {{ session.get('name', 'User')[0]|upper }}
+            {{ current_user.name[0]|upper if current_user.name else 'U' }}
         </div>
 
         <div class="user-details">
-            <h4>{{ session.get('name', 'User') }}</h4>
-            <span>{{ session.get('role', 'user')|capitalize }}</span>
+            <h4>{{ current_user.name }}</h4>
+            <span>{{ current_user.role|capitalize }}</span>
         </div>
     </div>
 
     <!-- Navigation Links -->
     <nav class="sidebar-nav">
-        {% if session.get('role') == 'customer' %}
+        {% if current_user.role == 'customer' %}
             <!-- CUSTOMER MENU -->
             <p class="nav-section-title">CUSTOMER MENU</p>
 
+            <!-- Dashboard -->
             <a href="{{ url_for('customer_dashboard') }}"
                class="nav-link {% if request.endpoint == 'customer_dashboard' %}active{% endif %}">
                 <span class="nav-icon">⌂</span>
                 Dashboard
             </a>
 
-            <a href="{{ url_for('customer_shipments') }}"
-               class="nav-link {% if request.endpoint == 'customer_shipments' %}active{% endif %}">
-                <span class="nav-icon">▣</span>
-                My Shipments
-            </a>
-
+            <!-- Tracking -->
             <a href="{{ url_for('customer_tracking') }}"
                class="nav-link {% if request.endpoint == 'customer_tracking' %}active{% endif %}">
                 <span class="nav-icon">➤</span>
                 Track Package
             </a>
 
-            <a href="{{ url_for('customer_billing') }}"
-               class="nav-link {% if request.endpoint == 'customer_billing' %}active{% endif %}">
-                <span class="nav-icon">$</span>
-                Billing & Payments
+            <!-- Orders -->
+            <a href="{{ url_for('customer_orders') }}"
+               class="nav-link {% if request.endpoint == 'customer_orders' %}active{% endif %}">
+                <span class="nav-icon">▣</span>
+                My Orders
             </a>
 
+            <!-- Returns -->
             <a href="{{ url_for('customer_returns') }}"
                class="nav-link {% if request.endpoint == 'customer_returns' %}active{% endif %}">
                 <span class="nav-icon">↩</span>
                 Returns
             </a>
 
-            <a href="{{ url_for('customer_profile') }}"
-               class="nav-link {% if request.endpoint == 'customer_profile' %}active{% endif %}">
-                <span class="nav-icon">♙</span>
-                My Profile
-            </a>
 
-        {% elif session.get('role') == 'employee' %}
+        {% elif current_user.role == 'employee' %}
             <!-- EMPLOYEE MENU -->
             <p class="nav-section-title">EMPLOYEE MENU</p>
 
+            <!-- Dashboard -->
             <a href="{{ url_for('employee_dashboard') }}"
                class="nav-link {% if request.endpoint == 'employee_dashboard' %}active{% endif %}">
                 <span class="nav-icon">⌂</span>
                 Dashboard
             </a>
 
+            <!-- Customers Report -->
             <a href="{{ url_for('employee_customers_report') }}"
                class="nav-link {% if request.endpoint == 'employee_customers_report' %}active{% endif %}">
                 <span class="nav-icon">♙</span>
                 Customers Report
             </a>
 
+            <!-- Billing -->
             <a href="{{ url_for('employee_billing') }}"
                class="nav-link {% if request.endpoint == 'employee_billing' %}active{% endif %}">
                 <span class="nav-icon">$</span>
                 Billing
             </a>
 
+            <!-- Inventory -->
             <a href="{{ url_for('employee_inventory') }}"
                class="nav-link {% if request.endpoint == 'employee_inventory' %}active{% endif %}">
                 <span class="nav-icon">▤</span>

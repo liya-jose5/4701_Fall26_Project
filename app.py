@@ -138,45 +138,77 @@ def login():
     return render_template("partials/login.html")
 
 
+
 # --------------------------------------------------
-# CUSTOMER DASHBOARD
+# CUSTOMER DASHBOARD AND NAVIGATION
 # --------------------------------------------------
-@app.route("/customer/dashboard")
+@app.route("/customer/customer_dashboard")
 @role_required("customer")
 def customer_dashboard():
     return render_template(
-        "customer/dashboard.html",
+        "customer/customer_dashboard.html",
         customer_name=current_user.name
     )
 
-@app.route("/customer/shipments")
+@app.route("/customer/tracking")
 @role_required("customer")
-def customer_shipments():
+def customer_tracking():
     return render_template(
-        "customer/shipments.html",
+        "customer/tracking.html",
+        customer_name=current_user.name
+    )
+
+@app.route("/customer/orders")
+@role_required("customer")
+def customer_orders():
+    return render_template(
+        "customer/orders.html",
+        customer_name=current_user.name
+    )
+
+@app.route("/customer/returns")
+@role_required("customer")
+def customer_returns():
+    return render_template(
+        "customer/returns.html",
         customer_name=current_user.name
     )
 
 
 # --------------------------------------------------
-# EMPLOYEE DASHBOARD
+# EMPLOYEE DASHBOARD AND NAVIGATION
 # --------------------------------------------------
-@app.route("/employee/dashboard")
+@app.route("/employee/employee_dashboard")
 @role_required("employee")
 def employee_dashboard():
     return render_template(
-        "employee/dashboard.html",
+        "employee/employee_dashboard.html",
         employee_name=current_user.name
     )
 
-@app.route("/employee/customers")
+@app.route("/employee/customers_report")
 @role_required("employee")
-def employee_customers():
+def employee_customers_report():
     return render_template(
-        "employee/customers.html",
+        "employee/customers_report.html",
         employee_name=current_user.name
     )
 
+@app.route("/employee/billing")
+@role_required("employee")
+def employee_billing():
+    return render_template(
+        "employee/billing.html",
+        employee_name=current_user.name
+    )
+
+@app.route("/employee/inventory")
+@role_required("employee")
+def employee_inventory():
+    return render_template(
+        "employee/inventory.html",
+        employee_name=current_user.name
+    )
 
 # --------------------------------------------------
 # LOGOUT
