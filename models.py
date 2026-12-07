@@ -2,7 +2,6 @@ from flask_login import UserMixin
 from db.database import get_db_connection
 import logging
 
-
 # --------------------------------------------------
 # USER MODEL
 # --------------------------------------------------
@@ -11,7 +10,6 @@ class User(UserMixin):
         self.id = f"{role}:{user_id}"
         self.name = name
         self.role = role
-
 
 # --------------------------------------------------
 # LOAD AUTHENTICATED USER

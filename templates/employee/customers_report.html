@@ -1,16 +1,222 @@
 {% extends "base.html" %}
 
-{% block title %}Employee Dashboard | PDMS{% endblock %}
+{% block title %}Customers Report | PDMS{% endblock %}
+
+{% block styles %}
+<link rel="stylesheet"
+      href="{{ url_for('static', filename='css/customers_report.css') }}">
+{% endblock %}
 
 {% block content %}
 
-{% include "partials/sidebar.html" %}
+<div class="report-container">
+    <!-- PAGE HEADER -->
+    <div class="report-header">
+        <h1>Customers Report</h1>
+    </div>
 
-<main class="main-content">
+    <!-- THREE GRAPH CARDS -->
+    <div class="report-cards">
 
-    <h1>Customers Report</h1>
-    <!-- Employee customer reports content goes here -->
+        <div class="report-card">
+            <h3>Customer Distribution</h3>
+            <p class="card-description">
+                Regular vs. infrequent customers
+            </p>
+            <div class="chart-container">
+                <canvas id="customerTypeChart"></canvas>
+            </div>
+        </div>
 
-</main>
+        <div class="report-card">
+            <h3>Monthly Orders & Returns</h3>
+            <p class="card-description">
+                Total activity for the current month
+            </p>
+            <div class="chart-container">
+                <canvas id="monthlyActivityChart"></canvas>
+            </div>
+        </div>
+
+        <div class="report-card">
+            <h3>Billing by Customer Type</h3>
+            <p class="card-description">
+                Total billing for regular vs. infrequent customers
+            </p>
+            <div class="chart-container">
+                <canvas id="billingChart"></canvas>
+            </div>
+        </div>
+
+    </div>
+
+
+    <!-- CUSTOMER TABLE -->
+    <div class="customer-table-section">
+        <div class="table-header">
+            <div>
+                <h2>Customer Information</h2>
+                <p class="customer-count">
+                    Showing
+                    <span id="visibleCount">{{ customers|length }}</span>
+                    of
+                    <span id="totalCount">{{ customers|length }}</span>
+                    customers
+                </p>
+            </div>
+
+            <div class="table-actions">
+                <button type="button" id="clearFilters">
+                    Clear Filters
+                </button>
+            </div>
+
+        </div>
+
+        <div class="table-wrapper">
+            <table class="customer-table" id="customerTable">
+                <thead>
+                    <tr>
+                        <th>Customer ID</th>
+                        <th>Customer Name</th>
+                        <th>Email</th>
+                        <th>Phone Number</th>
+                        <th>Street Address</th>
+                        <th>City</th>
+                        <th>State</th>
+                        <th>ZIP Code</th>
+                        <th>Customer Type</th>
+                        <th>Date Created</th>
+                        <th>Total Orders</th>
+                        <th>Total Returns</th>
+                        <th>Total Billed</th>
+                    </tr>
+
+                    <!-- COLUMN FILTERS -->
+                    <tr class="filter-row">
+
+                        {% for placeholder in [
+                            'Filter ID',
+                            'Filter name',
+                            'Filter email',
+                            'Filter phone',
+                            'Filter address',
+                            'Filter city',
+                            'Filter state',
+                            'Filter ZIP'
+                        ] %}
+                        <th>
+                            <input class="column-filter"
+                                   data-column="{{ loop.index0 }}"
+                                   placeholder="{{ placeholder }}">
+                        </th>
+                        {% endfor %}
+
+                        <th>
+                            <select class="column-filter" data-column="8">
+                                <option value="">All Types</option>
+                                <option value="regular">Regular</option>
+                                <option value="infrequent">Infrequent</option>
+                            </select>
+                        </th>
+
+                        <th>
+                            <input type="date"
+                                   class="column-filter"
+                                   data-column="9">
+                        </th>
+
+                        <th>
+                            <input type="number"
+                                   class="column-filter"
+                                   data-column="10"
+                                   placeholder="Orders"
+                                   min="0">
+                        </th>
+
+                        <th>
+                            <input type="number"
+                                   class="column-filter"
+                                   data-column="11"
+                                   placeholder="Returns"
+                                   min="0">
+                        </th>
+
+                        <th>
+                            <input type="number"
+                                   class="column-filter"
+                                   data-column="12"
+                                   placeholder="Billing"
+                                   min="0"
+                                   step="0.01">
+                        </th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    {% for customer in customers %}
+                    <tr>
+                        <td>{{ customer.customer_id }}</td>
+                        <td>{{ customer.customer_name }}</td>
+                        <td>{{ customer.email }}</td>
+                        <td>{{ customer.phone_number or 'N/A' }}</td>
+                        <td>{{ customer.street_address or 'N/A' }}</td>
+                        <td>{{ customer.city or 'N/A' }}</td>
+                        <td>{{ customer.state_name or 'N/A' }}</td>
+                        <td>{{ customer.zip_code or 'N/A' }}</td>
+
+                        <td>
+                            <span class="customer-type
+                                {% if customer.customer_type|lower == 'regular' %}
+                                    regular
+                                {% else %}
+                                    infrequent
+                                {% endif %}">
+                                {{ customer.customer_type }}
+                            </span>
+                        </td>
+
+                        <td data-sort-value="{{ customer.created_at_iso or '' }}">
+                            {{ customer.created_at or 'N/A' }}
+                        </td>
+                        <td>{{ customer.total_orders }}</td>
+                        <td>{{ customer.total_returns }}</td>
+                        <td data-sort-value="{{ customer.total_billed or 0 }}">
+                            {{ "%.2f"|format(customer.total_billed or 0) }}
+                        </td>
+                    </tr>
+
+                    {% else %}
+
+                    <tr>
+                        <td colspan="13" class="no-results">
+                            No customer records found.
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</div>
+
+{% endblock %}
+{% block scripts %}
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+    window.customerReportData = {
+        regularCustomers: {{ (customer_type_counts|default({}, true)).get('regular', 0)|tojson }},
+        infrequentCustomers: {{ (customer_type_counts|default({}, true)).get('infrequent', 0)|tojson }},
+
+        monthlyOrders: {{ (monthly_activity|default({}, true)).get('orders', 0)|tojson }},
+        monthlyReturns: {{ (monthly_activity|default({}, true)).get('returns', 0)|tojson }},
+
+        regularBilling: {{ (billing_by_type|default({}, true)).get('regular', 0)|tojson }},
+        infrequentBilling: {{ (billing_by_type|default({}, true)).get('infrequent', 0)|tojson }}
+    };
+</script>
+<script src="{{ url_for('static', filename='js/customers_report.js') }}"></script>
 
 {% endblock %}
