@@ -23,13 +23,6 @@
             <!-- CUSTOMER MENU -->
             <p class="nav-section-title">CUSTOMER MENU</p>
 
-            <!-- Dashboard -->
-            <a href="{{ url_for('customer_dashboard') }}"
-               class="nav-link {% if request.endpoint == 'customer_dashboard' %}active{% endif %}">
-                <span class="nav-icon">⌂</span>
-                Dashboard
-            </a>
-
             <!-- Tracking -->
             <a href="{{ url_for('customer_tracking') }}"
                class="nav-link {% if request.endpoint == 'customer_tracking' %}active{% endif %}">
@@ -55,13 +48,6 @@
         {% elif current_user.role == 'employee' %}
             <!-- EMPLOYEE MENU -->
             <p class="nav-section-title">EMPLOYEE MENU</p>
-
-            <!-- Dashboard -->
-            <a href="{{ url_for('employee_dashboard') }}"
-               class="nav-link {% if request.endpoint == 'employee_dashboard' %}active{% endif %}">
-                <span class="nav-icon">⌂</span>
-                Dashboard
-            </a>
 
             <!-- Customers Report -->
             <a href="{{ url_for('employee_customers_report') }}"
