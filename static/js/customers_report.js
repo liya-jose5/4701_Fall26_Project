@@ -1,39 +1,74 @@
 document.addEventListener("DOMContentLoaded", function () {
+
     // =================================
     // CHECK CHART.JS AND FLASK DATA
     // =================================
+
     if (typeof Chart === "undefined") {
         console.error("Chart.js failed to load.");
         return;
     }
+
     const reportData = window.customerReportData;
+
     if (!reportData) {
         console.error("Customer report data is missing.");
         return;
     }
 
     console.log("Customer Report Data:", reportData);
-    // Convert values to numbers
-    const regularCustomers = Number(reportData.regularCustomers) || 0;
-    const infrequentCustomers = Number(reportData.infrequentCustomers) || 0;
 
-    const monthlyOrders = Number(reportData.monthlyOrders) || 0;
-    const monthlyReturns = Number(reportData.monthlyReturns) || 0;
 
-    const regularBilling = Number(reportData.regularBilling) || 0;
-    const infrequentBilling = Number(reportData.infrequentBilling) || 0;
+    // =================================
+    // REGISTER DATA LABELS PLUGIN
+    // =================================
+
+    const dataLabelsAvailable =
+        typeof ChartDataLabels !== "undefined";
+
+    if (dataLabelsAvailable) {
+        Chart.register(ChartDataLabels);
+    } else {
+        console.warn(
+            "ChartDataLabels plugin failed to load."
+        );
+    }
+
+
+    // =================================
+    // CONVERT VALUES TO NUMBERS
+    // =================================
+
+    const regularCustomers =
+        Number(reportData.regularCustomers) || 0;
+
+    const infrequentCustomers =
+        Number(reportData.infrequentCustomers) || 0;
+
+    const monthlyOrders =
+        Number(reportData.monthlyOrders) || 0;
+
+    const monthlyReturns =
+        Number(reportData.monthlyReturns) || 0;
+
+    const regularBilling =
+        Number(reportData.regularBilling) || 0;
+
+    const infrequentBilling =
+        Number(reportData.infrequentBilling) || 0;
 
 
     // =================================
     // GRAPH 1: CUSTOMER DISTRIBUTION
     // =================================
+
     const customerTypeCanvas =
         document.getElementById("customerTypeChart");
+
     if (customerTypeCanvas) {
-        const totalCustomers =
-            regularCustomers + infrequentCustomers;
 
         new Chart(customerTypeCanvas, {
+
             type: "pie",
 
             data: {
@@ -63,22 +98,70 @@ document.addEventListener("DOMContentLoaded", function () {
                 maintainAspectRatio: false,
 
                 plugins: {
+
                     legend: {
                         position: "bottom"
                     },
 
+                    // Display percentages inside pie sections
+                    ...(dataLabelsAvailable && {
+                        datalabels: {
+
+                            color: "#ffffff",
+
+                            font: {
+                                weight: "bold",
+                                size: 14
+                            },
+
+                            formatter: function(value, context) {
+
+                                const data =
+                                    context.dataset.data.map(
+                                        amount => Number(amount) || 0
+                                    );
+
+                                const total = data.reduce(
+                                    (sum, amount) => sum + amount,
+                                    0
+                                );
+
+                                if (total <= 0 || Number(value) <= 0) {
+                                    return "";
+                                }
+
+                                const percentage =
+                                    (Number(value) / total) * 100;
+
+                                return percentage.toFixed(1) + "%";
+                            }
+                        }
+                    }),
+
+                    // Tooltip with customer count and percentage
                     tooltip: {
                         callbacks: {
+
                             label: function(context) {
 
-                                const value = context.raw;
+                                const value =
+                                    Number(context.raw) || 0;
 
-                                const percentage = totalCustomers > 0
-                                    ? ((value / totalCustomers) * 100).toFixed(1)
-                                    : 0;
+                                const data =
+                                    context.dataset.data.map(
+                                        amount => Number(amount) || 0
+                                    );
 
-                                return context.label + ": " +
-                                    value + " (" + percentage + "%)";
+                                const total = data.reduce(
+                                    (sum, amount) => sum + amount,
+                                    0
+                                );
+
+                                const percentage = total > 0
+                                    ? ((value / total) * 100).toFixed(1)
+                                    : "0.0";
+
+                                return `${context.label}: ${value} (${percentage}%)`;
                             }
                         }
                     }
@@ -91,29 +174,39 @@ document.addEventListener("DOMContentLoaded", function () {
     // =================================
     // GRAPH 2: MONTHLY ACTIVITY
     // =================================
+
     const monthlyCanvas =
         document.getElementById("monthlyActivityChart");
+
     if (monthlyCanvas) {
+
         new Chart(monthlyCanvas, {
+
             type: "bar",
 
             data: {
                 labels: ["Current Month"],
 
                 datasets: [
+
                     {
                         label: "Orders",
+
                         data: [monthlyOrders],
+
                         backgroundColor: "#3978c5",
                         borderRadius: 6
                     },
 
                     {
                         label: "Returns",
+
                         data: [monthlyReturns],
+
                         backgroundColor: "#e8a23b",
                         borderRadius: 6
                     }
+
                 ]
             },
 
@@ -132,8 +225,39 @@ document.addEventListener("DOMContentLoaded", function () {
                 },
 
                 plugins: {
+
                     legend: {
                         position: "bottom"
+                    },
+
+                    // Display values above bars
+                    ...(dataLabelsAvailable && {
+                        datalabels: {
+
+                            color: "#172554",
+
+                            anchor: "end",
+                            align: "top",
+
+                            font: {
+                                weight: "bold",
+                                size: 12
+                            },
+
+                            formatter: function(value) {
+                                return Number(value).toLocaleString();
+                            }
+                        }
+                    }),
+
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+
+                                return context.dataset.label + ": " +
+                                    Number(context.raw).toLocaleString();
+                            }
+                        }
                     }
                 }
             }
@@ -144,10 +268,14 @@ document.addEventListener("DOMContentLoaded", function () {
     // =================================
     // GRAPH 3: BILLING BY CUSTOMER TYPE
     // =================================
+
     const billingCanvas =
         document.getElementById("billingChart");
+
     if (billingCanvas) {
+
         new Chart(billingCanvas, {
+
             type: "bar",
 
             data: {
@@ -183,15 +311,61 @@ document.addEventListener("DOMContentLoaded", function () {
 
                         ticks: {
                             callback: function(value) {
-                                return "$" + value;
+                                return "$" +
+                                    Number(value).toLocaleString();
                             }
                         }
                     }
                 },
 
                 plugins: {
+
                     legend: {
                         display: false
+                    },
+
+                    // Display dollar amounts above bars
+                    ...(dataLabelsAvailable && {
+                        datalabels: {
+
+                            color: "#172554",
+
+                            anchor: "end",
+                            align: "top",
+
+                            font: {
+                                weight: "bold",
+                                size: 12
+                            },
+
+                            formatter: function(value) {
+
+                                return "$" +
+                                    Number(value).toLocaleString(
+                                        "en-US",
+                                        {
+                                            minimumFractionDigits: 2,
+                                            maximumFractionDigits: 2
+                                        }
+                                    );
+                            }
+                        }
+                    }),
+
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+
+                                const amount =
+                                    Number(context.raw) || 0;
+
+                                return "Billing: $" +
+                                    amount.toLocaleString("en-US", {
+                                        minimumFractionDigits: 2,
+                                        maximumFractionDigits: 2
+                                    });
+                            }
+                        }
                     }
                 }
             }
@@ -202,6 +376,7 @@ document.addEventListener("DOMContentLoaded", function () {
     // =================================
     // CUSTOMER TABLE FILTERING
     // =================================
+
     const filterInputs =
         document.querySelectorAll(".column-filter");
 
@@ -209,23 +384,38 @@ document.addEventListener("DOMContentLoaded", function () {
         document.getElementById("customerTable");
 
     if (customerTable) {
+
         const customerRows =
             customerTable.querySelectorAll("tbody tr");
+
+        const visibleCount =
+            document.getElementById("visibleCount");
+
+        const totalCount =
+            document.getElementById("totalCount");
 
 
         // =================================
         // APPLY CUSTOMER FILTERS
         // =================================
+
         function filterCustomers() {
+
             let visibleRows = 0;
+
             customerRows.forEach(row => {
+
                 const cells = row.querySelectorAll("td");
-                // Skip empty-state row
+
+                // Skip empty-state rows
                 if (cells.length !== 13) {
                     return;
                 }
+
                 let showRow = true;
+
                 filterInputs.forEach(input => {
+
                     const columnIndex =
                         Number(input.dataset.column);
 
@@ -237,46 +427,72 @@ document.addEventListener("DOMContentLoaded", function () {
                         return;
                     }
 
+                    // Validate the selected column
+                    if (
+                        !Number.isInteger(columnIndex) ||
+                        columnIndex < 0 ||
+                        columnIndex >= cells.length
+                    ) {
+                        return;
+                    }
+
                     const cell = cells[columnIndex];
+
                     const cellValue =
                         cell.textContent.trim().toLowerCase();
 
 
-                    // Customer Type: Column 8
+                    // CUSTOMER TYPE: COLUMN 8
                     if (columnIndex === 8) {
+
                         if (cellValue !== filterValue) {
                             showRow = false;
                         }
                     }
 
 
-                    // Number of Orders: Column 10
+                    // NUMBER OF ORDERS: COLUMN 10
                     else if (columnIndex === 10) {
+
                         const numericValue = Number(
+                            cell.dataset.filterValue ??
                             cell.textContent.trim()
                         );
-                        if (numericValue !== Number(filterValue)) {
+
+                        if (
+                            Number.isNaN(numericValue) ||
+                            numericValue !== Number(filterValue)
+                        ) {
                             showRow = false;
                         }
                     }
 
 
-                    // Number of Returns: Column 11
+                    // NUMBER OF RETURNS: COLUMN 11
                     else if (columnIndex === 11) {
+
                         const numericValue = Number(
+                            cell.dataset.filterValue ??
                             cell.textContent.trim()
                         );
-                        if (numericValue !== Number(filterValue)) {
+
+                        if (
+                            Number.isNaN(numericValue) ||
+                            numericValue !== Number(filterValue)
+                        ) {
                             showRow = false;
                         }
                     }
 
 
-                    // Billing Amount: Column 12
+                    // TOTAL BILLING: COLUMN 12
                     else if (columnIndex === 12) {
+
                         const numericValue = Number(
+                            cell.dataset.filterValue ??
                             cell.textContent.replace(/[$,]/g, "").trim()
                         );
+
                         if (
                             Number.isNaN(numericValue) ||
                             numericValue !== Number(filterValue)
@@ -290,6 +506,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
                 // Show or hide customer row
                 row.style.display = showRow ? "" : "none";
+
                 if (showRow) {
                     visibleRows++;
                 }
@@ -297,29 +514,29 @@ document.addEventListener("DOMContentLoaded", function () {
             });
 
 
-            // =================================
-            // UPDATE VISIBLE CUSTOMER COUNT
-            // =================================
-            const visibleCount =
-                document.getElementById("visibleCount");
-
+            // Update visible customer count
             if (visibleCount) {
                 visibleCount.textContent = visibleRows;
             }
-
         }
 
 
         // =================================
         // APPLY FILTERS BUTTON
         // =================================
+
         const applyButton =
             document.getElementById("applyFilters");
-        if (applyButton) {
-            applyButton.addEventListener("click", function() {
-                filterCustomers();
-            });
 
+        if (applyButton) {
+
+            applyButton.addEventListener("click", function(event) {
+
+                event.preventDefault();
+
+                filterCustomers();
+
+            });
         }
 
 
@@ -327,48 +544,48 @@ document.addEventListener("DOMContentLoaded", function () {
         // CLEAR ALL FILTERS
         // =================================
 
-        const clearButton = document.getElementById("clearFilters");
+        const clearButton =
+            document.getElementById("clearFilters");
+
         if (clearButton) {
+
             clearButton.addEventListener("click", function(event) {
+
                 event.preventDefault();
-                // Reset all four filter inputs
+
+                // Reset all filter inputs
                 filterInputs.forEach(input => {
                     input.value = "";
                 });
 
-                // Restore all customer rows
+
+                // Restore all customer records
+                let restoredRows = 0;
+
                 customerRows.forEach(row => {
+
                     const cells = row.querySelectorAll("td");
-                    // Skip the empty-state row
+
                     if (cells.length === 13) {
+
                         row.style.display = "";
+
+                        restoredRows++;
                     }
                 });
 
+
                 // Reset visible customer count
-                const visibleCount =
-                    document.getElementById("visibleCount");
                 if (visibleCount) {
+
                     visibleCount.textContent =
-                        document.querySelectorAll(
-                            "#customerTable tbody tr"
-                        ).length -
-                        (customerTable.querySelector(
-                            "tbody .no-results"
-                        ) ? 1 : 0);
+                        totalCount
+                            ? totalCount.textContent
+                            : restoredRows;
                 }
-            });
 
-        }
-
-        const clearButton =
-            document.getElementById("clearFilters");
-        if (clearButton) {
-            clearButton.addEventListener("click", function() {
-                resetFilters();
             });
         }
-
     }
 
 });

@@ -7,6 +7,7 @@
       href="{{ url_for('static', filename='css/customers_report.css') }}">
 {% endblock %}
 
+
 {% block content %}
 
 <div class="report-container">
@@ -15,34 +16,44 @@
         <h1>Customers Report</h1>
     </div>
 
-    <!-- THREE GRAPH CARDS -->
+
+    <!-- THREE CHART CARDS -->
     <div class="report-cards">
 
+        <!-- CUSTOMER DISTRIBUTION -->
         <div class="report-card">
             <h3>Customer Distribution</h3>
+
             <p class="card-description">
                 Regular vs. infrequent customers
             </p>
+
             <div class="chart-container">
                 <canvas id="customerTypeChart"></canvas>
             </div>
         </div>
 
+        <!-- MONTHLY ACTIVITY -->
         <div class="report-card">
             <h3>Monthly Orders & Returns</h3>
+
             <p class="card-description">
                 Total activity for the current month
             </p>
+
             <div class="chart-container">
                 <canvas id="monthlyActivityChart"></canvas>
             </div>
         </div>
 
+        <!-- BILLING BY CUSTOMER TYPE -->
         <div class="report-card">
             <h3>Billing by Customer Type</h3>
+
             <p class="card-description">
                 Total billing for regular vs. infrequent customers
             </p>
+
             <div class="chart-container">
                 <canvas id="billingChart"></canvas>
             </div>
@@ -50,12 +61,15 @@
 
     </div>
 
+
     <!-- CUSTOMER TABLE SECTION -->
     <div class="customer-table-section">
+
         <!-- TABLE HEADER -->
         <div class="table-header">
             <div>
                 <h2>Customer Information</h2>
+
                 <p class="customer-count">
                     Showing
                     <span id="visibleCount">{{ customers|length }}</span>
@@ -66,16 +80,22 @@
             </div>
         </div>
 
+
         <!-- FILTER SECTION -->
         <div class="filter-section">
 
             <div class="filter-section-header">
+
                 <div>
                     <h3>Filter Customers</h3>
-                    <p>Use the filters below to narrow down customer records.</p>
+
+                    <p>
+                        Use the filters below to narrow down customer records.
+                    </p>
                 </div>
 
                 <div class="filter-actions">
+
                     <button type="button" id="applyFilters">
                         Apply Filters
                     </button>
@@ -83,13 +103,17 @@
                     <button type="button" id="clearFilters">
                         Clear Filters
                     </button>
+
                 </div>
+
             </div>
+
 
             <div class="filter-controls">
 
-                <!-- CUSTOMER TYPE FILTER -->
+                <!-- CUSTOMER TYPE -->
                 <div class="filter-group">
+
                     <label for="customerTypeFilter">
                         Customer Type
                     </label>
@@ -104,10 +128,13 @@
                         <option value="infrequent">Infrequent</option>
 
                     </select>
+
                 </div>
 
-                <!-- Number of Orders FILTER -->
+
+                <!-- NUMBER OF ORDERS -->
                 <div class="filter-group">
+
                     <label for="ordersFilter">
                         Number of Orders
                     </label>
@@ -118,11 +145,15 @@
                         class="column-filter"
                         data-column="10"
                         placeholder="Enter number of orders"
-                        min="0">
+                        min="0"
+                        step="1">
+
                 </div>
 
-                <!-- Number of Returns FILTER -->
+
+                <!-- NUMBER OF RETURNS -->
                 <div class="filter-group">
+
                     <label for="returnsFilter">
                         Number of Returns
                     </label>
@@ -133,11 +164,15 @@
                         class="column-filter"
                         data-column="11"
                         placeholder="Enter number of returns"
-                        min="0">
+                        min="0"
+                        step="1">
+
                 </div>
 
-                <!-- Amount BILLED FILTER -->
+
+                <!-- TOTAL BILLING -->
                 <div class="filter-group">
+
                     <label for="billingFilter">
                         Amount Billed ($)
                     </label>
@@ -150,10 +185,13 @@
                         placeholder="Enter billing amount"
                         min="0"
                         step="0.01">
+
                 </div>
 
             </div>
+
         </div>
+
 
         <!-- CUSTOMER TABLE -->
         <div class="table-wrapper">
@@ -174,20 +212,31 @@
                         <th>Date Created</th>
                         <th>Total Orders</th>
                         <th>Total Returns</th>
-                        <th>Total Billed</th>
+                        <th>Total Billed ($)</th>
                     </tr>
                 </thead>
 
+
                 <tbody>
+
                     {% for customer in customers %}
+
                     <tr>
+
                         <td>{{ customer.customer_id }}</td>
+
                         <td>{{ customer.customer_name }}</td>
+
                         <td>{{ customer.email }}</td>
+
                         <td>{{ customer.phone_number or 'N/A' }}</td>
+
                         <td>{{ customer.street_address or 'N/A' }}</td>
+
                         <td>{{ customer.city or 'N/A' }}</td>
+
                         <td>{{ customer.state_name or 'N/A' }}</td>
+
                         <td>{{ customer.zip_code or 'N/A' }}</td>
 
                         <td>
@@ -197,18 +246,27 @@
                                 {% else %}
                                     infrequent
                                 {% endif %}">
-                                {{ customer.customer_type }}
+                                {{ customer.customer_type or 'N/A' }}
                             </span>
                         </td>
 
                         <td data-sort-value="{{ customer.created_at_iso or '' }}">
                             {{ customer.created_at or 'N/A' }}
                         </td>
-                        <td>{{ customer.total_orders }}</td>
-                        <td>{{ customer.total_returns }}</td>
-                        <td data-sort-value="{{ customer.total_billed or 0 }}">
+
+                        <td data-filter-value="{{ customer.total_orders or 0 }}">
+                            {{ customer.total_orders or 0 }}
+                        </td>
+
+                        <td data-filter-value="{{ customer.total_returns or 0 }}">
+                            {{ customer.total_returns or 0 }}
+                        </td>
+
+                        <td data-filter-value="{{ customer.total_billed or 0 }}"
+                            data-sort-value="{{ customer.total_billed or 0 }}">
                             {{ "%.2f"|format(customer.total_billed or 0) }}
                         </td>
+
                     </tr>
 
                     {% else %}
@@ -218,17 +276,32 @@
                             No customer records found.
                         </td>
                     </tr>
+
                     {% endfor %}
+
                 </tbody>
+
             </table>
+
         </div>
+
     </div>
+
 </div>
 
 {% endblock %}
+
+
 {% block scripts %}
 
+<!-- Chart.js -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<!-- Chart.js Data Labels Plugin -->
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
+
+
+<!-- Flask Data -->
 <script>
     window.customerReportData = {
         regularCustomers: {{ (customer_type_counts|default({}, true)).get('regular', 0)|tojson }},
@@ -241,6 +314,9 @@
         infrequentBilling: {{ (billing_by_type|default({}, true)).get('infrequent', 0)|tojson }}
     };
 </script>
+
+
+<!-- Customer Report JavaScript -->
 <script src="{{ url_for('static', filename='js/customers_report.js') }}"></script>
 
 {% endblock %}
