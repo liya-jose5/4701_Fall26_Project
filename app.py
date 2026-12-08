@@ -1,7 +1,7 @@
 from functools import wraps
 from flask import (
     Flask, render_template, request, redirect,
-    url_for, flash
+    url_for, flash, jsonify, session
 )
 from flask_login import (
     LoginManager, login_user, logout_user,
@@ -540,16 +540,545 @@ def employee_billing():
         billing_records=billing_records
     )
 
-# --------------------------------------------------
+
+# ============================================================
 # EMPLOYEE INVENTORY
-# --------------------------------------------------
+# ============================================================
+def get_inventory_data(cursor):
+    """
+    Retrieve packages currently located inside warehouses,
+    including their previous and next destinations.
+    """
+
+    cursor.execute("""
+        WITH tracking_history AS (
+            SELECT
+                t.package_id,
+                t.event_type,
+                t.event_time,
+                t.current_location,
+                t.next_location,
+                t.warehouse_id,
+
+                LAG(t.current_location) OVER (
+                    PARTITION BY t.package_id
+                    ORDER BY t.event_time, t.tracking_id
+                ) AS previous_destination,
+
+                ROW_NUMBER() OVER (
+                    PARTITION BY t.package_id
+                    ORDER BY t.event_time DESC, t.tracking_id DESC
+                ) AS rn
+
+            FROM SYSTEM.TRACKING t
+        )
+
+        SELECT
+            w.warehouse_id,
+            w.warehouse_name,
+            w.warehouse_address,
+            p.package_id,
+            p.package_size,
+            p.weight_lbs,
+            co.order_id,
+            th.event_time,
+            NVL(ss.hazardous, 'N'),
+            NVL(ss.international, 'N'),
+            th.previous_destination,
+            th.next_location
+
+        FROM tracking_history th
+
+        JOIN SYSTEM.PACKAGE_SPECS p
+            ON p.package_id = th.package_id
+
+        JOIN SYSTEM.WAREHOUSE w
+            ON w.warehouse_id = th.warehouse_id
+
+        LEFT JOIN SYSTEM.CUSTOMER_ORDER co
+            ON co.package_id = p.package_id
+
+        LEFT JOIN SYSTEM.SPECIAL_SHIPMENTS ss
+            ON ss.package_id = p.package_id
+
+        WHERE th.rn = 1
+          AND th.event_type = 'ARRIVED'
+          AND th.warehouse_id IS NOT NULL
+
+        ORDER BY w.warehouse_name, p.package_id
+    """)
+
+    rows = cursor.fetchall()
+
+    packages = []
+
+    for row in rows:
+        packages.append({
+            "warehouse_id": row[0],
+            "warehouse_name": row[1],
+            "warehouse_address": row[2],
+            "package_id": row[3],
+            "package_size": row[4],
+            "weight_lbs": float(row[5]) if row[5] is not None else 0,
+            "order_id": row[6],
+            "event_time": (
+                row[7].strftime("%Y-%m-%d %H:%M")
+                if row[7] else "N/A"
+            ),
+            "hazardous": row[8],
+            "international": row[9],
+            "previous_destination": row[10] or "N/A",
+            "next_destination": row[11] or "N/A"
+        })
+
+    return packages
+
+
+
+def get_warehouse_data(cursor):
+    """
+    Return all warehouses and calculate their current inventory.
+    """
+
+    cursor.execute("""
+        SELECT
+            warehouse_id,
+            warehouse_name,
+            warehouse_address,
+            capacity
+        FROM SYSTEM.WAREHOUSE
+        ORDER BY warehouse_name
+    """)
+
+    warehouse_rows = cursor.fetchall()
+
+    packages = get_inventory_data(cursor)
+
+    warehouses = []
+
+    for row in warehouse_rows:
+        warehouse_id = row[0]
+
+        packages_held = sum(
+            1 for package in packages
+            if package["warehouse_id"] == warehouse_id
+        )
+
+        capacity = int(row[3])
+
+        warehouses.append({
+            "warehouse_id": warehouse_id,
+            "warehouse_name": row[1],
+            "warehouse_address": row[2],
+            "capacity": capacity,
+            "packages_held": packages_held,
+            "free_space": capacity - packages_held
+        })
+
+    return warehouses
+
+
 @app.route("/employee/inventory")
 @role_required("employee")
 def employee_inventory():
-    return render_template(
-        "employee/inventory.html",
-        employee_name=current_user.name
-    )
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection("employee")
+        cursor = connection.cursor()
+
+        warehouses = get_warehouse_data(cursor)
+        packages = get_inventory_data(cursor)
+
+        return render_template(
+            "employee/inventory.html",
+            employee_name=session.get("name", "Employee"),
+            warehouses=warehouses,
+            packages=packages
+        )
+
+    except Exception:
+        app.logger.exception("Could not load inventory page")
+        flash("Unable to load inventory data.", "error")
+        return redirect(url_for("employee_customers_report"))
+
+    finally:
+        if cursor:
+            cursor.close()
+        if connection:
+            connection.close()
+
+
+# ============================================================
+# UPDATE WAREHOUSE CAPACITY
+# ============================================================
+@app.route("/employee/inventory/update-capacity", methods=["POST"])
+@role_required("employee")
+def update_warehouse_capacity():
+
+    connection = None
+    cursor = None
+
+    try:
+        data = request.get_json(silent=True) or {}
+
+        warehouse_id = int(data.get("warehouse_id"))
+        new_capacity = int(data.get("capacity"))
+
+        if new_capacity < 1:
+            return jsonify({
+                "success": False,
+                "message": "Capacity must be at least 1."
+            }), 400
+
+        connection = get_db_connection("employee")
+        cursor = connection.cursor()
+
+        # Lock the warehouse row so another update cannot
+        # change its capacity while this transaction is running.
+        cursor.execute("""
+            SELECT capacity
+            FROM SYSTEM.WAREHOUSE
+            WHERE warehouse_id = :warehouse_id
+            FOR UPDATE
+        """, {"warehouse_id": warehouse_id})
+
+        warehouse = cursor.fetchone()
+
+        if not warehouse:
+            connection.rollback()
+            return jsonify({
+                "success": False,
+                "message": "Warehouse was not found."
+            }), 404
+
+        # Count packages currently held at this warehouse.
+        cursor.execute("""
+            WITH ranked_tracking AS (
+                SELECT
+                    package_id,
+                    event_type,
+                    warehouse_id,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY package_id
+                        ORDER BY event_time DESC, tracking_id DESC
+                    ) AS rn
+                FROM SYSTEM.TRACKING
+            )
+            SELECT COUNT(*)
+            FROM ranked_tracking
+            WHERE rn = 1
+              AND event_type = 'ARRIVED'
+              AND warehouse_id = :warehouse_id
+        """, {"warehouse_id": warehouse_id})
+
+        packages_held = cursor.fetchone()[0]
+
+        if new_capacity < packages_held:
+            connection.rollback()
+            return jsonify({
+                "success": False,
+                "message": (
+                    f"Capacity cannot be lower than the "
+                    f"{packages_held} packages currently held."
+                )
+            }), 400
+
+        cursor.execute("""
+            UPDATE SYSTEM.WAREHOUSE
+            SET capacity = :capacity
+            WHERE warehouse_id = :warehouse_id
+        """, {
+            "capacity": new_capacity,
+            "warehouse_id": warehouse_id
+        })
+
+        connection.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Warehouse capacity updated successfully.",
+            "capacity": new_capacity,
+            "packages_held": packages_held,
+            "free_space": new_capacity - packages_held
+        })
+
+    except (TypeError, ValueError):
+        if connection:
+            connection.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": "Enter a valid warehouse and capacity."
+        }), 400
+
+    except Exception:
+        if connection:
+            connection.rollback()
+
+        app.logger.exception("Warehouse capacity update failed")
+
+        return jsonify({
+            "success": False,
+            "message": "Could not update warehouse capacity."
+        }), 500
+
+    finally:
+        if cursor:
+            cursor.close()
+        if connection:
+            connection.close()
+
+
+# ============================================================
+# REROUTE PACKAGE TO ANOTHER WAREHOUSE
+# ============================================================
+@app.route("/employee/inventory/reroute", methods=["POST"])
+@role_required("employee")
+def reroute_package():
+
+    connection = None
+    cursor = None
+
+    try:
+        data = request.get_json(silent=True) or {}
+
+        package_id = int(data.get("package_id"))
+        destination_id = int(data.get("destination_id"))
+
+        connection = get_db_connection("employee")
+        cursor = connection.cursor()
+
+        # Lock the package record to prevent simultaneous
+        # rerouting of the same package.
+        cursor.execute("""
+            SELECT package_id
+            FROM SYSTEM.PACKAGE_SPECS
+            WHERE package_id = :package_id
+            FOR UPDATE
+        """, {"package_id": package_id})
+
+        package = cursor.fetchone()
+
+        if not package:
+            connection.rollback()
+            return jsonify({
+                "success": False,
+                "message": "Package was not found."
+            }), 404
+
+        # Find the package's latest tracking event.
+        cursor.execute("""
+            SELECT
+                event_type,
+                warehouse_id,
+                current_location
+            FROM (
+                SELECT
+                    event_type,
+                    warehouse_id,
+                    current_location
+                FROM SYSTEM.TRACKING
+                WHERE package_id = :package_id
+                ORDER BY event_time DESC, tracking_id DESC
+            )
+            WHERE ROWNUM = 1
+        """, {"package_id": package_id})
+
+        latest_event = cursor.fetchone()
+
+        if (
+            not latest_event
+            or latest_event[0] != "ARRIVED"
+            or latest_event[1] is None
+        ):
+            connection.rollback()
+            return jsonify({
+                "success": False,
+                "message": (
+                    "This package is not currently recorded "
+                    "as being inside a warehouse."
+                )
+            }), 400
+
+        source_id = latest_event[1]
+        source_name = latest_event[2]
+
+        if source_id == destination_id:
+            connection.rollback()
+            return jsonify({
+                "success": False,
+                "message": "Choose a different destination warehouse."
+            }), 400
+
+        # Lock the destination warehouse before checking capacity.
+        cursor.execute("""
+            SELECT warehouse_name, warehouse_address, capacity
+            FROM SYSTEM.WAREHOUSE
+            WHERE warehouse_id = :destination_id
+            FOR UPDATE
+        """, {"destination_id": destination_id})
+
+        destination = cursor.fetchone()
+
+        if not destination:
+            connection.rollback()
+            return jsonify({
+                "success": False,
+                "message": "Destination warehouse was not found."
+            }), 404
+
+        destination_name = destination[0]
+        destination_address = destination[1]
+        destination_capacity = int(destination[2])
+
+        # Count packages currently held at the destination.
+        cursor.execute("""
+            WITH ranked_tracking AS (
+                SELECT
+                    package_id,
+                    event_type,
+                    warehouse_id,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY package_id
+                        ORDER BY event_time DESC, tracking_id DESC
+                    ) AS rn
+                FROM SYSTEM.TRACKING
+            )
+            SELECT COUNT(*)
+            FROM ranked_tracking
+            WHERE rn = 1
+              AND event_type = 'ARRIVED'
+              AND warehouse_id = :destination_id
+        """, {"destination_id": destination_id})
+
+        destination_packages = cursor.fetchone()[0]
+
+        if destination_packages >= destination_capacity:
+            connection.rollback()
+            return jsonify({
+                "success": False,
+                "message": (
+                    f"{destination_name} is at full capacity."
+                )
+            }), 400
+
+        employee_id = session.get("user_id")
+
+        if employee_id is None:
+            connection.rollback()
+            return jsonify({
+                "success": False,
+                "message": "Employee session has expired. Please log in again."
+            }), 401
+
+        # Record departure from the source warehouse.
+        cursor.execute("""
+            INSERT INTO SYSTEM.TRACKING (
+                tracking_id,
+                package_id,
+                event_type,
+                event_time,
+                current_location,
+                next_location,
+                warehouse_id,
+                employee_id
+            )
+            VALUES (
+                SYSTEM.TRACKING_SEQ.NEXTVAL,
+                :package_id,
+                'DEPARTED',
+                SYSTIMESTAMP,
+                :source_name,
+                :destination_name,
+                :source_id,
+                :employee_id
+            )
+        """, {
+            "package_id": package_id,
+            "source_name": source_name,
+            "destination_name": destination_name,
+            "source_id": source_id,
+            "employee_id": employee_id
+        })
+
+        # Record arrival at the destination warehouse.
+        # This makes the package appear in the destination's
+        # inventory because ARRIVED is now its latest event.
+        cursor.execute("""
+            INSERT INTO SYSTEM.TRACKING (
+                tracking_id,
+                package_id,
+                event_type,
+                event_time,
+                current_location,
+                next_location,
+                warehouse_id,
+                employee_id
+            )
+            VALUES (
+                SYSTEM.TRACKING_SEQ.NEXTVAL,
+                :package_id,
+                'ARRIVED',
+                SYSTIMESTAMP,
+                :destination_name,
+                NULL,
+                :destination_id,
+                :employee_id
+            )
+        """, {
+            "package_id": package_id,
+            "destination_name": destination_name,
+            "destination_id": destination_id,
+            "employee_id": employee_id
+        })
+
+        connection.commit()
+
+        return jsonify({
+            "success": True,
+            "message": (
+                f"Package {package_id} was rerouted to "
+                f"{destination_name} successfully."
+            ),
+            "package_id": package_id,
+            "source_id": source_id,
+            "destination_id": destination_id,
+            "destination_name": destination_name,
+            "packages_held": destination_packages + 1,
+            "free_space": (
+                destination_capacity - destination_packages - 1
+            )
+        })
+
+    except (TypeError, ValueError):
+        if connection:
+            connection.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": "Enter a valid package and destination."
+        }), 400
+
+    except Exception:
+        if connection:
+            connection.rollback()
+
+        app.logger.exception("Package rerouting failed")
+
+        return jsonify({
+            "success": False,
+            "message": "Could not reroute package."
+        }), 500
+
+    finally:
+        if cursor:
+            cursor.close()
+        if connection:
+            connection.close()
+
 
 # --------------------------------------------------
 # LOGOUT

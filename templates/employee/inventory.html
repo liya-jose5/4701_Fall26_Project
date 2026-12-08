@@ -1,16 +1,344 @@
 {% extends "base.html" %}
 
-{% block title %}Employee Dashboard | PDMS{% endblock %}
+{% block title %}Inventory Management | PDMS{% endblock %}
+
+{% block styles %}
+<link rel="stylesheet"
+      href="{{ url_for('static', filename='css/inventory.css') }}">
+{% endblock %}
 
 {% block content %}
 
-{% include "partials/sidebar.html" %}
+<div class="inventory-container">
+    <!-- PAGE HEADER -->
+    <div class="inventory-header">
+        <div>
+            <h1>Inventory Management</h1>
+            <p>Monitor warehouse inventory, update capacity, and reroute packages.</p>
+        </div>
+    </div>
 
-<main class="main-content">
+    <!-- SUMMARY CARDS -->
+    <section class="inventory-summary">
+        <div class="summary-card">
+            <div class="summary-icon">🏢</div>
+            <div>
+                <p>Total Warehouses</p>
+                <h2 id="totalWarehouses">{{ warehouses|length }}</h2>
+            </div>
+        </div>
 
-    <h1>Inventory</h1>
-    <!-- Employee inventory content goes here -->
+        <div class="summary-card">
+            <div class="summary-icon">📦</div>
+            <div>
+                <p>Packages in Warehouses</p>
+                <h2 id="totalPackages">{{ packages|length }}</h2>
+            </div>
+        </div>
 
-</main>
+        <div class="summary-card">
+            <div class="summary-icon">📊</div>
+            <div>
+                <p>Total Available Capacity</p>
+                <h2 id="totalAvailable">
+                    {{ warehouses|sum(attribute='free_space') }}
+                </h2>
+            </div>
+        </div>
 
+    </section>
+
+    <!-- WAREHOUSE CAPACITY -->
+    <section class="inventory-section">
+        <div class="section-header">
+            <div>
+                <h2>Warehouse Capacity</h2>
+                <p>View current warehouse occupancy and update capacity.</p>
+            </div>
+        </div>
+
+        <div class="warehouse-grid" id="warehouseGrid">
+
+            {% for warehouse in warehouses %}
+
+            <div class="warehouse-card"
+                 data-warehouse-id="{{ warehouse.warehouse_id }}">
+
+                <div class="warehouse-card-header">
+                    <div>
+                        <h3>{{ warehouse.warehouse_name }}</h3>
+                        <p>{{ warehouse.warehouse_address }}</p>
+                    </div>
+                    <span class="warehouse-id">
+                        #{{ warehouse.warehouse_id }}
+                    </span>
+                </div>
+
+                <div class="capacity-numbers">
+                    <div>
+                        <span>Packages Held</span>
+                        <strong class="packages-held">
+                            {{ warehouse.packages_held }}
+                        </strong>
+                    </div>
+
+                    <div>
+                        <span>Capacity</span>
+                        <strong class="capacity-value">
+                            {{ warehouse.capacity }}
+                        </strong>
+                    </div>
+
+                    <div>
+                        <span>Available</span>
+                        <strong class="free-space">
+                            {{ warehouse.free_space }}
+                        </strong>
+                    </div>
+                </div>
+
+                <div class="capacity-progress">
+                    {% set percentage =
+                        (warehouse.packages_held / warehouse.capacity * 100)
+                        if warehouse.capacity > 0 else 0 %}
+
+                    <div class="progress-track">
+                        <div class="progress-fill"
+                             style="width: {{ [percentage, 100]|min }}%">
+                        </div>
+                    </div>
+                    <span>{{ "%.0f"|format(percentage) }}% occupied</span>
+                </div>
+
+                <div class="capacity-update">
+                    <label for="capacity-{{ warehouse.warehouse_id }}">
+                        New Capacity
+                    </label>
+
+                    <div class="capacity-input-row">
+                        <input
+                            type="number"
+                            min="{{ warehouse.packages_held }}"
+                            id="capacity-{{ warehouse.warehouse_id }}"
+                            class="capacity-input"
+                            value="{{ warehouse.capacity }}"
+                        >
+
+                        <button
+                            type="button"
+                            class="update-capacity-btn"
+                            data-warehouse-id="{{ warehouse.warehouse_id }}">
+                            Update
+                        </button>
+                    </div>
+                </div>
+
+            </div>
+
+            {% else %}
+
+            <p class="empty-message">No warehouses were found.</p>
+
+            {% endfor %}
+
+        </div>
+    </section>
+
+    <!-- PACKAGE REROUTING -->
+    <section class="inventory-section">
+        <div class="section-header">
+            <div>
+                <h2>Reroute Package</h2>
+                <p>Move a package from its current warehouse to another warehouse.</p>
+            </div>
+        </div>
+
+        <div class="reroute-card">
+
+            <div class="reroute-field">
+                <label for="packageSelect">Select Package</label>
+
+                <select id="packageSelect">
+                    <option value="">Choose a package</option>
+
+                    {% for package in packages %}
+                    <option
+                        value="{{ package.package_id }}"
+                        data-warehouse-id="{{ package.warehouse_id }}"
+                        data-warehouse-name="{{ package.warehouse_name }}">
+                        Package #{{ package.package_id }}
+                        — {{ package.warehouse_name }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="reroute-field">
+                <label for="destinationSelect">Destination Warehouse</label>
+
+                <select id="destinationSelect">
+                    <option value="">Choose destination</option>
+
+                    {% for warehouse in warehouses %}
+                    <option
+                        value="{{ warehouse.warehouse_id }}"
+                        data-free-space="{{ warehouse.free_space }}">
+                        {{ warehouse.warehouse_name }}
+                        ({{ warehouse.free_space }} spaces available)
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="reroute-actions">
+                <button type="button" id="rerouteButton">
+                    Reroute Package
+                </button>
+            </div>
+
+            <p class="reroute-note">
+                Only packages currently recorded inside a warehouse
+                can be rerouted. The destination must have available capacity.
+            </p>
+
+        </div>
+    </section>
+
+    <!-- INVENTORY TABLE -->
+    <section class="inventory-section">
+
+        <div class="section-header table-section-header">
+            <div>
+                <h2>Current Inventory</h2>
+                <p>All packages currently recorded inside warehouses.</p>
+            </div>
+
+            <span class="record-count">
+                <span id="visibleCount">{{ packages|length }}</span>
+                of {{ packages|length }} packages
+            </span>
+        </div>
+
+        <div class="inventory-filters">
+
+            <div class="filter-field">
+                <label for="warehouseFilter">Warehouse</label>
+
+                <select id="warehouseFilter">
+                    <option value="">All Warehouses</option>
+
+                    {% for warehouse in warehouses %}
+                    <option value="{{ warehouse.warehouse_id }}">
+                        {{ warehouse.warehouse_name }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="filter-field search-field">
+                <label for="packageSearch">Search Package</label>
+                <input
+                    type="text"
+                    id="packageSearch"
+                    placeholder="Search by package or order ID..."
+                >
+            </div>
+
+            <button type="button" id="clearInventoryFilters">
+                Clear Filters
+            </button>
+
+        </div>
+
+        <div class="table-wrapper">
+
+            <table class="inventory-table" id="inventoryTable">
+
+                <thead>
+                    <tr>
+                        <th>Package ID</th>
+                        <th>Order ID</th>
+                        <th>Warehouse</th>
+                        <th>Previous Destination</th>
+                        <th>Next Destination</th>
+                        <th>Package Size</th>
+                        <th>Weight (lbs)</th>
+                        <th>Hazardous</th>
+                        <th>International</th>
+                        <th>Last Arrival</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    {% for package in packages %}
+
+                    <tr
+                        data-warehouse-id="{{ package.warehouse_id }}"
+                        data-package-id="{{ package.package_id }}"
+                        data-order-id="{{ package.order_id or '' }}">
+
+                        <td>#{{ package.package_id }}</td>
+
+                        <td>
+                            {{ package.order_id if package.order_id else "N/A" }}
+                        </td>
+
+                        <td>{{ package.warehouse_name }}</td>
+
+                        <td>{{ package.previous_destination }}</td>
+
+                        <td>{{ package.next_destination }}</td>
+
+                        <td>{{ package.package_size }}</td>
+
+                        <td>{{ "%.2f"|format(package.weight_lbs) }}</td>
+
+                        <td>
+                            <span class="status-badge
+                                {{ 'warning' if package.hazardous == 'Y' else 'neutral' }}">
+                                {{ "Yes" if package.hazardous == "Y" else "No" }}
+                            </span>
+                        </td>
+
+                        <td>
+                            <span class="status-badge
+                                {{ 'info' if package.international == 'Y' else 'neutral' }}">
+                                {{ "Yes" if package.international == "Y" else "No" }}
+                            </span>
+                        </td>
+
+                        <td>{{ package.event_time }}</td>
+
+                    </tr>
+
+                    {% else %}
+
+                    <tr class="empty-row">
+                        <td colspan="10">
+                            No packages are currently in a warehouse.
+                        </td>
+                    </tr>
+
+                    {% endfor %}
+
+                </tbody>
+            </table>
+
+        </div>
+
+    </section>
+
+</div>
+
+<!-- Flask endpoint URLs for JavaScript -->
+<div id="inventoryConfig"
+     data-capacity-url="{{ url_for('update_warehouse_capacity') }}"
+     data-reroute-url="{{ url_for('reroute_package') }}">
+</div>
+
+{% endblock %}
+
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/inventory.js') }}"></script>
 {% endblock %}
