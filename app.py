@@ -11,6 +11,17 @@ from werkzeug.security import check_password_hash
 from config import Config
 from db.database import get_db_connection
 from models import User, load_user
+from decimal import Decimal, InvalidOperation
+import logging
+
+
+# HELPER FUNCTION
+def get_database_user_id():
+    """
+    Extract the numeric database ID from Flask-Login's
+    role-prefixed user ID.
+    """
+    return int(current_user.id.split(":", 1)[1])
 
 # --------------------------------------------------
 # FLASK CONFIGURATION
@@ -158,21 +169,266 @@ def login():
     return render_template("partials/login.html")
 
 
-# --------------------------------------------------
-# CUSTOMER TRACKING
-# --------------------------------------------------
+
+# ============================================================
+# CUSTOMER TRACKING PAGE
+# ============================================================
+
 @app.route("/customer/tracking")
 @role_required("customer")
 def customer_tracking():
-    return render_template(
-        "customer/tracking.html",
-        customer_name=current_user.name
-    )
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection("customer")
+        cursor = connection.cursor()
+
+        customer_id = get_database_user_id()
+
+        # Retrieve active orders and their latest package status.
+        # V_PACKAGE_STATUS provides the latest tracking event,
+        # previous location, current location, and next location.
+        cursor.execute("""
+            SELECT
+                co.order_id,
+                co.order_date,
+                co.delivery_date,
+                co.package_id,
+                ps.status,
+                ps.last_updated,
+                ps.previous_location,
+                ps.current_location,
+                ps.next_location,
+                ps.tracking_number
+
+            FROM SYSTEM.CUSTOMER_ORDER co
+
+            LEFT JOIN SYSTEM.V_PACKAGE_STATUS ps
+                ON ps.package_id = co.package_id
+
+            WHERE co.customer_id = :customer_id
+              AND co.delivery_date IS NULL
+
+            ORDER BY co.order_date DESC, co.order_id DESC
+        """, {"customer_id": customer_id})
+
+        rows = cursor.fetchall()
+
+        current_orders = []
+
+        for row in rows:
+            current_orders.append({
+                "order_id": row[0],
+                "order_date": (
+                    row[1].strftime("%Y-%m-%d")
+                    if row[1] else "N/A"
+                ),
+                "delivery_date": (
+                    row[2].strftime("%Y-%m-%d")
+                    if row[2] else "Not delivered"
+                ),
+                "package_id": row[3],
+                "status": row[4] or "Awaiting tracking update",
+                "event_time": (
+                    row[5].strftime("%Y-%m-%d %H:%M")
+                    if row[5] else "N/A"
+                ),
+                "previous_location": row[6] or "N/A",
+                "current_location": row[7] or "Awaiting pickup",
+                "next_location": row[8] or "Not yet specified",
+                "tracking_number": row[9] or (
+                    f"PKG{int(row[3]):06d}"
+                    if row[3] is not None else "N/A"
+                )
+            })
+
+        return render_template(
+            "customer/tracking.html",
+            customer_name=current_user.name,
+            current_orders=current_orders
+        )
+
+    except Exception:
+        app.logger.exception("Customer tracking page failed")
+        flash("Unable to load your tracking information.", "error")
+        return redirect(url_for("customer_orders"))
+
+    finally:
+        if cursor:
+            cursor.close()
+        if connection:
+            connection.close()
+
+
+
+# ============================================================
+# SEARCH TRACKING HISTORY BY PACKAGE ID
+# ============================================================
+
+@app.route("/customer/tracking/search", methods=["POST"])
+@role_required("customer")
+def search_package_tracking():
+
+    connection = None
+    cursor = None
+
+    try:
+        data = request.get_json(silent=True) or {}
+
+        package_id = int(data.get("package_id"))
+        customer_id = get_database_user_id()
+
+        if package_id < 1:
+            return jsonify({
+                "success": False,
+                "message": "Enter a valid package ID."
+            }), 400
+
+        connection = get_db_connection("customer")
+        cursor = connection.cursor()
+
+        # Verify that the package belongs to this customer.
+        cursor.execute("""
+            SELECT
+                order_id,
+                order_date,
+                delivery_date
+            FROM SYSTEM.CUSTOMER_ORDER
+            WHERE customer_id = :customer_id
+              AND package_id = :package_id
+            FETCH FIRST 1 ROW ONLY
+        """, {
+            "customer_id": customer_id,
+            "package_id": package_id
+        })
+
+        order = cursor.fetchone()
+
+        if not order:
+            return jsonify({
+                "success": False,
+                "message": (
+                    "No order with this package ID was found "
+                    "in your account."
+                )
+            }), 404
+
+        # Retrieve the complete tracking history using the view.
+        cursor.execute("""
+            SELECT
+                tracking_id,
+                tracking_number,
+                status,
+                event_time,
+                current_location,
+                next_location,
+                warehouse_name
+
+            FROM SYSTEM.V_TRACKING_HISTORY
+
+            WHERE package_id = :package_id
+
+            ORDER BY event_time ASC, tracking_id ASC
+        """, {"package_id": package_id})
+
+        tracking_rows = cursor.fetchall()
+
+        tracking_history = []
+
+        for row in tracking_rows:
+            tracking_history.append({
+                "tracking_id": row[0],
+                "tracking_number": row[1],
+                "event_type": row[2],
+                "event_time": (
+                    row[3].strftime("%Y-%m-%d %H:%M")
+                    if row[3] else "N/A"
+                ),
+                "current_location": row[4] or "N/A",
+                "next_location": row[5] or "N/A",
+                "warehouse_name": row[6] or "N/A"
+            })
+
+        if not tracking_history:
+            return jsonify({
+                "success": False,
+                "message": (
+                    "This package belongs to your account, "
+                    "but no tracking events have been recorded yet."
+                )
+            }), 404
+
+        # Retrieve the latest package status.
+        cursor.execute("""
+            SELECT
+                tracking_number,
+                status,
+                previous_location,
+                current_location,
+                next_location,
+                last_updated,
+                warehouse_name
+
+            FROM SYSTEM.V_PACKAGE_STATUS
+
+            WHERE package_id = :package_id
+        """, {"package_id": package_id})
+
+        latest = cursor.fetchone()
+
+        return jsonify({
+            "success": True,
+            "package_id": package_id,
+            "tracking_number": latest[0],
+            "order_id": order[0],
+            "order_date": (
+                order[1].strftime("%Y-%m-%d")
+                if order[1] else "N/A"
+            ),
+            "delivery_date": (
+                order[2].strftime("%Y-%m-%d")
+                if order[2] else "Not delivered"
+            ),
+            "status": latest[1] or "Awaiting tracking update",
+            "previous_location": latest[2] or "N/A",
+            "current_location": latest[3] or "N/A",
+            "next_location": latest[4] or "N/A",
+            "last_updated": (
+                latest[5].strftime("%Y-%m-%d %H:%M")
+                if latest[5] else "N/A"
+            ),
+            "warehouse_name": latest[6] or "N/A",
+            "tracking_history": tracking_history
+        })
+
+    except (TypeError, ValueError):
+        return jsonify({
+            "success": False,
+            "message": "Please enter a valid numeric package ID."
+        }), 400
+
+    except Exception:
+        app.logger.exception("Package tracking search failed")
+
+        return jsonify({
+            "success": False,
+            "message": "Unable to retrieve tracking information."
+        }), 500
+
+    finally:
+        if cursor:
+            cursor.close()
+        if connection:
+            connection.close()
+
+
 
 # --------------------------------------------------
 # CUSTOMER ORDERS
 # --------------------------------------------------
-@app.route("/customer/orders")
+@app.route("/customer/orders", methods=["GET"])
 @role_required("customer")
 def customer_orders():
     return render_template(
@@ -180,16 +436,615 @@ def customer_orders():
         customer_name=current_user.name
     )
 
-# --------------------------------------------------
-# CUSTOMER RETURNS
-# --------------------------------------------------
-@app.route("/customer/returns")
+
+@app.route("/customer/orders/place", methods=["POST"])
+@role_required("customer")
+def place_customer_order():
+
+    db = None
+    cursor = None
+
+    try:
+        data = request.get_json(silent=True) or {}
+
+        # -----------------------------------------
+        # GET AUTHENTICATED CUSTOMER
+        # -----------------------------------------
+        customer_id = get_database_user_id()
+
+        # -----------------------------------------
+        # PACKAGE INFORMATION
+        # -----------------------------------------
+        package_size = str(data.get("package_size", "")).upper().strip()
+
+        valid_sizes = ["SMALL", "MEDIUM", "LARGE", "OVERSIZE"]
+
+        if package_size not in valid_sizes:
+            return jsonify({
+                "success": False,
+                "message": "Please select a valid package size."
+            }), 400
+
+        try:
+            weight = Decimal(str(data.get("weight_lbs", "")))
+            amount = Decimal(str(data.get("amount", "")))
+
+            if not weight.is_finite() or weight <= 0:
+                raise ValueError("Invalid weight.")
+
+            if not amount.is_finite() or amount < 0:
+                raise ValueError("Invalid amount.")
+
+        except (InvalidOperation, ValueError, TypeError):
+            return jsonify({
+                "success": False,
+                "message": "Enter a valid package weight and shipping amount."
+            }), 400
+
+        # -----------------------------------------
+        # BILLING INFORMATION
+        # -----------------------------------------
+        billing_type = str(data.get("billing_type", "")).upper().strip()
+        prepaid = str(data.get("prepaid", "")).upper().strip()
+        card_last4 = str(data.get("card_last4", "")).strip()
+
+        if billing_type not in ["MONTHLY", "CREDIT_CARD"]:
+            return jsonify({
+                "success": False,
+                "message": "Select a valid billing type."
+            }), 400
+
+        if prepaid not in ["Y", "N"]:
+            return jsonify({
+                "success": False,
+                "message": "Select whether the shipment is prepaid."
+            }), 400
+
+        if billing_type == "CREDIT_CARD":
+            if not card_last4.isdigit() or len(card_last4) != 4:
+                return jsonify({
+                    "success": False,
+                    "message": "Enter the last four digits of your card."
+                }), 400
+        else:
+            card_last4 = None
+
+        # -----------------------------------------
+        # SPECIAL SHIPMENT INFORMATION
+        # -----------------------------------------
+        hazardous = "Y" if data.get("hazardous") else "N"
+        international = "Y" if data.get("international") else "N"
+
+        hazmat_class = str(data.get("hazmat_class", "")).strip() or None
+        destination_country = (
+            str(data.get("destination_country", "")).strip() or None
+        )
+        customs_declaration_no = (
+            str(data.get("customs_declaration_no", "")).strip() or None
+        )
+
+        declared_value = None
+
+        if hazardous == "Y" and not hazmat_class:
+            return jsonify({
+                "success": False,
+                "message": "Enter the hazmat class for hazardous shipments."
+            }), 400
+
+        if international == "Y":
+
+            if not destination_country or not customs_declaration_no:
+                return jsonify({
+                    "success": False,
+                    "message": "Enter the destination country and customs declaration number."
+                }), 400
+
+            try:
+                declared_value = Decimal(str(data.get("declared_value", "")))
+
+                if not declared_value.is_finite() or declared_value < 0:
+                    raise ValueError("Invalid declared value.")
+
+            except (InvalidOperation, ValueError, TypeError):
+                return jsonify({
+                    "success": False,
+                    "message": "Enter a valid declared value."
+                }), 400
+
+        # -----------------------------------------
+        # CONNECT TO ORACLE
+        # -----------------------------------------
+        db = get_db_connection("customer")
+        cursor = db.cursor()
+
+        # -----------------------------------------
+        # GENERATE PRIMARY KEYS USING SEQUENCES
+        # -----------------------------------------
+        cursor.execute(
+            "SELECT SYSTEM.PACKAGE_ID_SEQ.NEXTVAL FROM DUAL"
+        )
+        package_id = cursor.fetchone()[0]
+
+        cursor.execute(
+            "SELECT SYSTEM.ORDER_ID_SEQ.NEXTVAL FROM DUAL"
+        )
+        order_id = cursor.fetchone()[0]
+
+        cursor.execute(
+            "SELECT SYSTEM.BILLING_ID_SEQ.NEXTVAL FROM DUAL"
+        )
+        billing_id = cursor.fetchone()[0]
+
+        # -----------------------------------------
+        # INSERT PACKAGE
+        # -----------------------------------------
+        cursor.execute("""
+            INSERT INTO SYSTEM.PACKAGE_SPECS (
+                PACKAGE_ID,
+                PACKAGE_SIZE,
+                WEIGHT_LBS
+            )
+            VALUES (
+                :package_id,
+                :package_size,
+                :weight
+            )
+        """, {
+            "package_id": package_id,
+            "package_size": package_size,
+            "weight": weight
+        })
+
+        # -----------------------------------------
+        # INSERT CUSTOMER ORDER
+        # -----------------------------------------
+        cursor.execute("""
+            INSERT INTO SYSTEM.CUSTOMER_ORDER (
+                ORDER_ID,
+                ORDER_DATE,
+                DELIVERY_DATE,
+                CUSTOMER_ID,
+                PACKAGE_ID
+            )
+            VALUES (
+                :order_id,
+                SYSDATE,
+                NULL,
+                :customer_id,
+                :package_id
+            )
+        """, {
+            "order_id": order_id,
+            "customer_id": customer_id,
+            "package_id": package_id
+        })
+
+        # -----------------------------------------
+        # INSERT BILLING
+        # -----------------------------------------
+        cursor.execute("""
+            INSERT INTO SYSTEM.BILLING (
+                BILLING_ID,
+                BILLING_TYPE,
+                PREPAID,
+                CARD_LAST4,
+                AMOUNT,
+                BILLING_DATE,
+                PAYMENT_STATUS,
+                CUSTOMER_ID,
+                ORDER_ID
+            )
+            VALUES (
+                :billing_id,
+                :billing_type,
+                :prepaid,
+                :card_last4,
+                :amount,
+                SYSDATE,
+                'PENDING',
+                :customer_id,
+                :order_id
+            )
+        """, {
+            "billing_id": billing_id,
+            "billing_type": billing_type,
+            "prepaid": prepaid,
+            "card_last4": card_last4,
+            "amount": amount,
+            "customer_id": customer_id,
+            "order_id": order_id
+        })
+
+        # -----------------------------------------
+        # INSERT SPECIAL SHIPMENT IF APPLICABLE
+        # -----------------------------------------
+        if hazardous == "Y" or international == "Y":
+
+            cursor.execute(
+                "SELECT SYSTEM.SPECIAL_ID_SEQ.NEXTVAL FROM DUAL"
+            )
+            special_id = cursor.fetchone()[0]
+
+            cursor.execute("""
+                INSERT INTO SYSTEM.SPECIAL_SHIPMENTS (
+                    SPECIAL_ID,
+                    HAZARDOUS,
+                    HAZMAT_CLASS,
+                    INTERNATIONAL,
+                    DESTINATION_COUNTRY,
+                    CUSTOMS_DECLARATION_NO,
+                    DECLARED_VALUE,
+                    PACKAGE_ID
+                )
+                VALUES (
+                    :special_id,
+                    :hazardous,
+                    :hazmat_class,
+                    :international,
+                    :destination_country,
+                    :customs_declaration_no,
+                    :declared_value,
+                    :package_id
+                )
+            """, {
+                "special_id": special_id,
+                "hazardous": hazardous,
+                "hazmat_class": hazmat_class,
+                "international": international,
+                "destination_country": destination_country,
+                "customs_declaration_no": customs_declaration_no,
+                "declared_value": declared_value,
+                "package_id": package_id
+            })
+
+        # -----------------------------------------
+        # COMMIT TRANSACTION
+        # -----------------------------------------
+        db.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Your order was successfully placed!",
+            "order_id": order_id,
+            "package_id": package_id,
+            "tracking_number": f"PKG{package_id:06d}"
+        }), 201
+
+    except Exception:
+        if db:
+            db.rollback()
+
+        app.logger.exception("Customer order submission failed")
+
+        return jsonify({
+            "success": False,
+            "message": "Unable to place your order. Please try again."
+        }), 500
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if db:
+            db.close()
+
+
+# ==========================================================
+# CUSTOMER RETURNS PAGE
+# ==========================================================
+
+@app.route("/customer/returns", methods=["GET"])
 @role_required("customer")
 def customer_returns():
-    return render_template(
-        "customer/returns.html",
-        customer_name=current_user.name
-    )
+
+    db = None
+    cursor = None
+
+    try:
+        db = get_db_connection("customer")
+        cursor = db.cursor()
+
+        customer_id = get_database_user_id()
+
+        # --------------------------------------------------
+        # 1. GET ORDERS ELIGIBLE FOR RETURN
+        # --------------------------------------------------
+        # Only delivered orders are eligible.
+        # An order with an existing return request is excluded.
+        # V_PURCHASE_HISTORY provides order/package information.
+        # IX_RETURN_ORDER supports the return-order lookup.
+        # --------------------------------------------------
+
+        cursor.execute("""
+            SELECT
+                ph.order_id,
+                ph.package_id,
+                ph.tracking_number,
+                ph.package_size,
+                ph.weight_lbs,
+                ph.order_date,
+                ph.delivery_date,
+                ph.amount,
+                ph.payment_status
+
+            FROM SYSTEM.V_PURCHASE_HISTORY ph
+
+            WHERE ph.customer_id = :customer_id
+              AND ph.delivery_date IS NOT NULL
+
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM SYSTEM.RETURN_ORDERS r
+                  WHERE r.order_id = ph.order_id
+              )
+
+            ORDER BY ph.delivery_date DESC, ph.order_id DESC
+        """, {
+            "customer_id": customer_id
+        })
+
+        eligible_orders = []
+
+        for row in cursor.fetchall():
+
+            eligible_orders.append({
+                "order_id": row[0],
+                "package_id": row[1],
+                "tracking_number": row[2],
+                "package_size": row[3],
+                "weight_lbs": float(row[4]) if row[4] is not None else None,
+                "order_date": row[5].strftime("%Y-%m-%d") if row[5] else None,
+                "delivery_date": row[6].strftime("%Y-%m-%d") if row[6] else None,
+                "amount": float(row[7]) if row[7] is not None else 0,
+                "payment_status": row[8]
+            })
+
+        # --------------------------------------------------
+        # 2. GET CUSTOMER'S PREVIOUS RETURN REQUESTS
+        # --------------------------------------------------
+
+        cursor.execute("""
+            SELECT
+                r.return_id,
+                r.order_id,
+                co.package_id,
+                'PKG' || LPAD(TO_CHAR(co.package_id), 6, '0') AS tracking_number,
+                r.return_date,
+                r.reason,
+                r.refund_amount,
+                r.return_status
+
+            FROM SYSTEM.RETURN_ORDERS r
+
+            INNER JOIN SYSTEM.CUSTOMER_ORDER co
+                ON co.order_id = r.order_id
+
+            WHERE co.customer_id = :customer_id
+
+            ORDER BY r.return_date DESC, r.return_id DESC
+        """, {
+            "customer_id": customer_id
+        })
+
+        return_history = []
+
+        for row in cursor.fetchall():
+
+            return_history.append({
+                "return_id": row[0],
+                "order_id": row[1],
+                "package_id": row[2],
+                "tracking_number": row[3],
+                "return_date": row[4].strftime("%Y-%m-%d") if row[4] else None,
+                "reason": row[5],
+                "refund_amount": float(row[6]) if row[6] is not None else None,
+                "return_status": row[7]
+            })
+
+        return render_template(
+            "customer/returns.html",
+            customer_name=current_user.name,
+            eligible_orders=eligible_orders,
+            return_history=return_history
+        )
+
+    except Exception:
+        logging.exception("Customer returns page failed")
+        return render_template(
+            "customer/returns.html",
+            customer_name=current_user.name,
+            eligible_orders=[],
+            return_history=[],
+            page_error="Unable to load your return information."
+        ), 500
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if db:
+            db.close()
+
+
+# ==========================================================
+# SUBMIT CUSTOMER RETURN REQUEST
+# ==========================================================
+
+@app.route("/customer/returns/submit", methods=["POST"])
+@role_required("customer")
+def submit_return_request():
+
+    db = None
+    cursor = None
+
+    try:
+        data = request.get_json(silent=True) or {}
+
+        customer_id = get_database_user_id()
+
+        # --------------------------------------------------
+        # 1. VALIDATE FORM DATA
+        # --------------------------------------------------
+
+        order_id = data.get("order_id")
+        reason = (data.get("reason") or "").strip()
+
+        try:
+            order_id = int(order_id)
+        except (TypeError, ValueError):
+            return jsonify({
+                "success": False,
+                "message": "Please select a valid order."
+            }), 400
+
+        if order_id <= 0:
+            return jsonify({
+                "success": False,
+                "message": "Please select a valid order."
+            }), 400
+
+        if not reason:
+            return jsonify({
+                "success": False,
+                "message": "Please provide a reason for the return."
+            }), 400
+
+        if len(reason) > 50:
+            return jsonify({
+                "success": False,
+                "message": "The return reason must be 50 characters or fewer."
+            }), 400
+
+        # --------------------------------------------------
+        # 2. CONNECT TO ORACLE
+        # --------------------------------------------------
+
+        db = get_db_connection("customer")
+        cursor = db.cursor()
+
+        # --------------------------------------------------
+        # 3. VERIFY ORDER OWNERSHIP AND LOCK THE ORDER
+        # --------------------------------------------------
+        # FOR UPDATE prevents two concurrent submissions from
+        # passing the duplicate-return check for this order.
+        # --------------------------------------------------
+
+        cursor.execute("""
+            SELECT order_id, delivery_date
+            FROM SYSTEM.CUSTOMER_ORDER
+            WHERE order_id = :order_id
+              AND customer_id = :customer_id
+            FOR UPDATE
+        """, {
+            "order_id": order_id,
+            "customer_id": customer_id
+        })
+
+        order = cursor.fetchone()
+
+        if not order:
+            db.rollback()
+
+            return jsonify({
+                "success": False,
+                "message": "This order does not belong to your account."
+            }), 403
+
+        if order[1] is None:
+            db.rollback()
+
+            return jsonify({
+                "success": False,
+                "message": "Only delivered orders can be returned."
+            }), 400
+
+        # --------------------------------------------------
+        # 4. CHECK FOR AN EXISTING RETURN REQUEST
+        # --------------------------------------------------
+
+        cursor.execute("""
+            SELECT COUNT(*)
+            FROM SYSTEM.RETURN_ORDERS
+            WHERE order_id = :order_id
+        """, {
+            "order_id": order_id
+        })
+
+        existing_return = cursor.fetchone()[0]
+
+        if existing_return > 0:
+            db.rollback()
+
+            return jsonify({
+                "success": False,
+                "message": "A return request already exists for this order."
+            }), 409
+
+        # --------------------------------------------------
+        # 5. INSERT RETURN REQUEST
+        # --------------------------------------------------
+        # RETURN_ID: generated by Oracle sequence
+        # RETURN_DATE: current Oracle database date
+        # REFUND_AMOUNT: NULL until reviewed by an employee
+        # RETURN_STATUS: REQUESTED
+        # --------------------------------------------------
+
+        return_id_var = cursor.var(int)
+
+        cursor.execute("""
+            INSERT INTO SYSTEM.RETURN_ORDERS (
+                return_id,
+                return_date,
+                reason,
+                refund_amount,
+                return_status,
+                order_id
+            )
+            VALUES (
+                SYSTEM.RETURN_ORDERS_SEQ.NEXTVAL,
+                SYSDATE,
+                :reason,
+                NULL,
+                'REQUESTED',
+                :order_id
+            )
+            RETURNING return_id INTO :new_return_id
+        """, {
+            "reason": reason,
+            "order_id": order_id,
+            "new_return_id": return_id_var
+        })
+
+        new_return_id = return_id_var.getvalue()[0]
+
+        db.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Your return request was submitted successfully.",
+            "return_id": new_return_id,
+            "order_id": order_id,
+            "return_status": "REQUESTED"
+        }), 201
+
+    except Exception:
+        if db:
+            db.rollback()
+
+        logging.exception("Return request submission failed")
+
+        return jsonify({
+            "success": False,
+            "message": "An error occurred while submitting your return request."
+        }), 500
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if db:
+            db.close()
+
 
 # --------------------------------------------------
 # EMPLOYEE CUSTOMERS REPORT
@@ -544,56 +1399,40 @@ def employee_billing():
 # ============================================================
 # EMPLOYEE INVENTORY
 # ============================================================
+
 def get_inventory_data(cursor):
     """
-    Retrieve packages currently located inside warehouses,
-    including their previous and next destinations.
+    Retrieve packages currently located inside warehouses.
+
+    V_WAREHOUSE_INVENTORY identifies packages whose latest
+    tracking event is ARRIVED.
+
+    V_PACKAGE_STATUS provides package details and locations.
     """
 
     cursor.execute("""
-        WITH tracking_history AS (
-            SELECT
-                t.package_id,
-                t.event_type,
-                t.event_time,
-                t.current_location,
-                t.next_location,
-                t.warehouse_id,
-
-                LAG(t.current_location) OVER (
-                    PARTITION BY t.package_id
-                    ORDER BY t.event_time, t.tracking_id
-                ) AS previous_destination,
-
-                ROW_NUMBER() OVER (
-                    PARTITION BY t.package_id
-                    ORDER BY t.event_time DESC, t.tracking_id DESC
-                ) AS rn
-
-            FROM SYSTEM.TRACKING t
-        )
-
         SELECT
-            w.warehouse_id,
-            w.warehouse_name,
+            wi.warehouse_id,
+            wi.warehouse_name,
             w.warehouse_address,
             p.package_id,
             p.package_size,
             p.weight_lbs,
             co.order_id,
-            th.event_time,
-            NVL(ss.hazardous, 'N'),
-            NVL(ss.international, 'N'),
-            th.previous_destination,
-            th.next_location
+            wi.arrived_at,
+            NVL(ss.hazardous, 'N') AS hazardous,
+            NVL(ss.international, 'N') AS international,
+            ps.previous_location,
+            ps.next_location,
+            wi.tracking_number
 
-        FROM tracking_history th
-
-        JOIN SYSTEM.PACKAGE_SPECS p
-            ON p.package_id = th.package_id
+        FROM SYSTEM.V_WAREHOUSE_INVENTORY wi
 
         JOIN SYSTEM.WAREHOUSE w
-            ON w.warehouse_id = th.warehouse_id
+            ON w.warehouse_id = wi.warehouse_id
+
+        JOIN SYSTEM.PACKAGE_SPECS p
+            ON p.package_id = wi.package_id
 
         LEFT JOIN SYSTEM.CUSTOMER_ORDER co
             ON co.package_id = p.package_id
@@ -601,11 +1440,10 @@ def get_inventory_data(cursor):
         LEFT JOIN SYSTEM.SPECIAL_SHIPMENTS ss
             ON ss.package_id = p.package_id
 
-        WHERE th.rn = 1
-          AND th.event_type = 'ARRIVED'
-          AND th.warehouse_id IS NOT NULL
+        LEFT JOIN SYSTEM.V_PACKAGE_STATUS ps
+            ON ps.package_id = p.package_id
 
-        ORDER BY w.warehouse_name, p.package_id
+        ORDER BY wi.warehouse_name, p.package_id
     """)
 
     rows = cursor.fetchall()
@@ -619,7 +1457,9 @@ def get_inventory_data(cursor):
             "warehouse_address": row[2],
             "package_id": row[3],
             "package_size": row[4],
-            "weight_lbs": float(row[5]) if row[5] is not None else 0,
+            "weight_lbs": (
+                float(row[5]) if row[5] is not None else 0
+            ),
             "order_id": row[6],
             "event_time": (
                 row[7].strftime("%Y-%m-%d %H:%M")
@@ -628,7 +1468,8 @@ def get_inventory_data(cursor):
             "hazardous": row[8],
             "international": row[9],
             "previous_destination": row[10] or "N/A",
-            "next_destination": row[11] or "N/A"
+            "next_destination": row[11] or "N/A",
+            "tracking_number": row[12]
         })
 
     return packages
@@ -637,42 +1478,36 @@ def get_inventory_data(cursor):
 
 def get_warehouse_data(cursor):
     """
-    Return all warehouses and calculate their current inventory.
+    Retrieve warehouse capacity and current inventory
+    using V_WAREHOUSE_LOAD.
     """
 
     cursor.execute("""
         SELECT
             warehouse_id,
             warehouse_name,
-            warehouse_address,
-            capacity
-        FROM SYSTEM.WAREHOUSE
+            capacity,
+            packages_held,
+            free_space
+        FROM SYSTEM.V_WAREHOUSE_LOAD
         ORDER BY warehouse_name
     """)
 
-    warehouse_rows = cursor.fetchall()
-
-    packages = get_inventory_data(cursor)
+    rows = cursor.fetchall()
 
     warehouses = []
 
-    for row in warehouse_rows:
-        warehouse_id = row[0]
-
-        packages_held = sum(
-            1 for package in packages
-            if package["warehouse_id"] == warehouse_id
-        )
-
-        capacity = int(row[3])
-
+    for row in rows:
         warehouses.append({
-            "warehouse_id": warehouse_id,
+            "warehouse_id": row[0],
             "warehouse_name": row[1],
-            "warehouse_address": row[2],
-            "capacity": capacity,
-            "packages_held": packages_held,
-            "free_space": capacity - packages_held
+            "capacity": (
+                int(row[2]) if row[2] is not None else None
+            ),
+            "packages_held": int(row[3] or 0),
+            "free_space": (
+                int(row[4]) if row[4] is not None else None
+            )
         })
 
     return warehouses
@@ -694,7 +1529,7 @@ def employee_inventory():
 
         return render_template(
             "employee/inventory.html",
-            employee_name=session.get("name", "Employee"),
+            employee_name=current_user.name,
             warehouses=warehouses,
             packages=packages
         )
@@ -714,6 +1549,7 @@ def employee_inventory():
 # ============================================================
 # UPDATE WAREHOUSE CAPACITY
 # ============================================================
+
 @app.route("/employee/inventory/update-capacity", methods=["POST"])
 @role_required("employee")
 def update_warehouse_capacity():
@@ -727,17 +1563,16 @@ def update_warehouse_capacity():
         warehouse_id = int(data.get("warehouse_id"))
         new_capacity = int(data.get("capacity"))
 
-        if new_capacity < 1:
+        if warehouse_id < 1 or new_capacity < 1:
             return jsonify({
                 "success": False,
-                "message": "Capacity must be at least 1."
+                "message": "Enter a valid warehouse and capacity."
             }), 400
 
         connection = get_db_connection("employee")
         cursor = connection.cursor()
 
-        # Lock the warehouse row so another update cannot
-        # change its capacity while this transaction is running.
+        # Lock the warehouse row during the capacity update.
         cursor.execute("""
             SELECT capacity
             FROM SYSTEM.WAREHOUSE
@@ -754,27 +1589,15 @@ def update_warehouse_capacity():
                 "message": "Warehouse was not found."
             }), 404
 
-        # Count packages currently held at this warehouse.
+        # Get current inventory from the warehouse-load view.
         cursor.execute("""
-            WITH ranked_tracking AS (
-                SELECT
-                    package_id,
-                    event_type,
-                    warehouse_id,
-                    ROW_NUMBER() OVER (
-                        PARTITION BY package_id
-                        ORDER BY event_time DESC, tracking_id DESC
-                    ) AS rn
-                FROM SYSTEM.TRACKING
-            )
-            SELECT COUNT(*)
-            FROM ranked_tracking
-            WHERE rn = 1
-              AND event_type = 'ARRIVED'
-              AND warehouse_id = :warehouse_id
+            SELECT packages_held
+            FROM SYSTEM.V_WAREHOUSE_LOAD
+            WHERE warehouse_id = :warehouse_id
         """, {"warehouse_id": warehouse_id})
 
-        packages_held = cursor.fetchone()[0]
+        load = cursor.fetchone()
+        packages_held = int(load[0] or 0) if load else 0
 
         if new_capacity < packages_held:
             connection.rollback()
@@ -835,6 +1658,7 @@ def update_warehouse_capacity():
 # ============================================================
 # REROUTE PACKAGE TO ANOTHER WAREHOUSE
 # ============================================================
+
 @app.route("/employee/inventory/reroute", methods=["POST"])
 @role_required("employee")
 def reroute_package():
@@ -848,11 +1672,16 @@ def reroute_package():
         package_id = int(data.get("package_id"))
         destination_id = int(data.get("destination_id"))
 
+        if package_id < 1 or destination_id < 1:
+            return jsonify({
+                "success": False,
+                "message": "Enter a valid package and destination."
+            }), 400
+
         connection = get_db_connection("employee")
         cursor = connection.cursor()
 
-        # Lock the package record to prevent simultaneous
-        # rerouting of the same package.
+        # Lock the package to prevent simultaneous rerouting.
         cursor.execute("""
             SELECT package_id
             FROM SYSTEM.PACKAGE_SPECS
@@ -869,22 +1698,16 @@ def reroute_package():
                 "message": "Package was not found."
             }), 404
 
-        # Find the package's latest tracking event.
+        # Retrieve the package's latest tracking event.
+        # V_LATEST_EVENT also provides the required transport_id.
         cursor.execute("""
             SELECT
                 event_type,
                 warehouse_id,
-                current_location
-            FROM (
-                SELECT
-                    event_type,
-                    warehouse_id,
-                    current_location
-                FROM SYSTEM.TRACKING
-                WHERE package_id = :package_id
-                ORDER BY event_time DESC, tracking_id DESC
-            )
-            WHERE ROWNUM = 1
+                current_location,
+                transport_id
+            FROM SYSTEM.V_LATEST_EVENT
+            WHERE package_id = :package_id
         """, {"package_id": package_id})
 
         latest_event = cursor.fetchone()
@@ -905,6 +1728,17 @@ def reroute_package():
 
         source_id = latest_event[1]
         source_name = latest_event[2]
+        transport_id = latest_event[3]
+
+        if transport_id is None:
+            connection.rollback()
+            return jsonify({
+                "success": False,
+                "message": (
+                    "The package does not have a valid transportation "
+                    "record. It cannot be rerouted."
+                )
+            }), 400
 
         if source_id == destination_id:
             connection.rollback()
@@ -913,9 +1747,12 @@ def reroute_package():
                 "message": "Choose a different destination warehouse."
             }), 400
 
-        # Lock the destination warehouse before checking capacity.
+        # Lock destination warehouse while checking its capacity.
         cursor.execute("""
-            SELECT warehouse_name, warehouse_address, capacity
+            SELECT
+                warehouse_name,
+                warehouse_address,
+                capacity
             FROM SYSTEM.WAREHOUSE
             WHERE warehouse_id = :destination_id
             FOR UPDATE
@@ -931,32 +1768,35 @@ def reroute_package():
             }), 404
 
         destination_name = destination[0]
-        destination_address = destination[1]
-        destination_capacity = int(destination[2])
+        destination_capacity = destination[2]
 
-        # Count packages currently held at the destination.
+        # Check current destination inventory using the view.
         cursor.execute("""
-            WITH ranked_tracking AS (
-                SELECT
-                    package_id,
-                    event_type,
-                    warehouse_id,
-                    ROW_NUMBER() OVER (
-                        PARTITION BY package_id
-                        ORDER BY event_time DESC, tracking_id DESC
-                    ) AS rn
-                FROM SYSTEM.TRACKING
-            )
-            SELECT COUNT(*)
-            FROM ranked_tracking
-            WHERE rn = 1
-              AND event_type = 'ARRIVED'
-              AND warehouse_id = :destination_id
+            SELECT
+                packages_held,
+                free_space
+            FROM SYSTEM.V_WAREHOUSE_LOAD
+            WHERE warehouse_id = :destination_id
         """, {"destination_id": destination_id})
 
-        destination_packages = cursor.fetchone()[0]
+        destination_load = cursor.fetchone()
 
-        if destination_packages >= destination_capacity:
+        destination_packages = (
+            int(destination_load[0] or 0)
+            if destination_load else 0
+        )
+
+        free_space = (
+            destination_load[1]
+            if destination_load else None
+        )
+
+        # NULL capacity means unlimited capacity in this DDL.
+        if (
+            destination_capacity is not None
+            and free_space is not None
+            and free_space < 1
+        ):
             connection.rollback()
             return jsonify({
                 "success": False,
@@ -965,20 +1805,15 @@ def reroute_package():
                 )
             }), 400
 
-        employee_id = current_user.db_id
-
-        if employee_id is None:
-            connection.rollback()
-            return jsonify({
-                "success": False,
-                "message": "Employee session has expired. Please log in again."
-            }), 401
+        # Use the authenticated employee's numeric database ID.
+        employee_id = get_database_user_id()
 
         # Record departure from the source warehouse.
         cursor.execute("""
             INSERT INTO SYSTEM.TRACKING (
                 tracking_id,
                 package_id,
+                transport_id,
                 event_type,
                 event_time,
                 current_location,
@@ -989,6 +1824,7 @@ def reroute_package():
             VALUES (
                 SYSTEM.TRACKING_SEQ.NEXTVAL,
                 :package_id,
+                :transport_id,
                 'DEPARTED',
                 SYSTIMESTAMP,
                 :source_name,
@@ -998,19 +1834,20 @@ def reroute_package():
             )
         """, {
             "package_id": package_id,
+            "transport_id": transport_id,
             "source_name": source_name,
             "destination_name": destination_name,
             "source_id": source_id,
             "employee_id": employee_id
         })
 
-        # Record arrival at the destination warehouse.
-        # This makes the package appear in the destination's
-        # inventory because ARRIVED is now its latest event.
+        # Record arrival at the destination.
+        # This immediately moves the package into destination inventory.
         cursor.execute("""
             INSERT INTO SYSTEM.TRACKING (
                 tracking_id,
                 package_id,
+                transport_id,
                 event_type,
                 event_time,
                 current_location,
@@ -1021,6 +1858,7 @@ def reroute_package():
             VALUES (
                 SYSTEM.TRACKING_SEQ.NEXTVAL,
                 :package_id,
+                :transport_id,
                 'ARRIVED',
                 SYSTIMESTAMP,
                 :destination_name,
@@ -1030,6 +1868,7 @@ def reroute_package():
             )
         """, {
             "package_id": package_id,
+            "transport_id": transport_id,
             "destination_name": destination_name,
             "destination_id": destination_id,
             "employee_id": employee_id
@@ -1049,7 +1888,8 @@ def reroute_package():
             "destination_name": destination_name,
             "packages_held": destination_packages + 1,
             "free_space": (
-                destination_capacity - destination_packages - 1
+                int(free_space) - 1
+                if free_space is not None else None
             )
         })
 

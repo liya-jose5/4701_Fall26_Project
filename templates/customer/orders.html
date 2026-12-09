@@ -1,16 +1,235 @@
 {% extends "base.html" %}
 
-{% block title %}Employee Dashboard | PDMS{% endblock %}
+{% block title %}Place an Order | PDMS{% endblock %}
+
+{% block styles %}
+<link rel="stylesheet"
+      href="{{ url_for('static', filename='css/orders.css') }}">
+{% endblock %}
 
 {% block content %}
 
-{% include "partials/sidebar.html" %}
+<div class="orders-page">
 
-<main class="main-content">
+    <div class="orders-header">
+        <div>
+            <h1>Place a New Order</h1>
+            <p>Create a shipment and enter its package and billing details.</p>
+        </div>
+    </div>
 
-    <h1>Orders</h1>
-    <!-- Customer orders content goes here -->
+    <div id="orderMessage" class="order-message" role="status"
+         aria-live="polite"></div>
 
-</main>
+    <form id="orderForm"
+          data-submit-url="{{ url_for('place_customer_order') }}">
 
+        <!-- PACKAGE INFORMATION -->
+        <section class="order-section">
+            <div class="section-heading">
+                <h2>Package Information</h2>
+                <p>Enter the package dimensions and weight category.</p>
+            </div>
+
+            <div class="form-grid">
+
+                <div class="form-group">
+                    <label for="package_size">Package Size</label>
+                    <select id="package_size" name="package_size" required>
+                        <option value="">Select package size</option>
+                        <option value="SMALL">Small</option>
+                        <option value="MEDIUM">Medium</option>
+                        <option value="LARGE">Large</option>
+                        <option value="OVERSIZE">Oversize</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="weight_lbs">Weight (lbs)</label>
+                    <input
+                        type="number"
+                        id="weight_lbs"
+                        name="weight_lbs"
+                        min="0.01"
+                        step="0.01"
+                        placeholder="e.g. 12.5"
+                        required>
+                </div>
+
+                <div class="form-group">
+                    <label for="amount">Shipping Amount ($)</label>
+                    <input
+                        type="number"
+                        id="amount"
+                        name="amount"
+                        min="0"
+                        step="0.01"
+                        placeholder="e.g. 25.00"
+                        required>
+                    <small>Enter the applicable shipping charge.</small>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- BILLING INFORMATION -->
+        <section class="order-section">
+            <div class="section-heading">
+                <h2>Billing Information</h2>
+                <p>Choose how this shipment should be billed.</p>
+            </div>
+
+            <div class="form-grid">
+
+                <div class="form-group">
+                    <label for="billing_type">Billing Type</label>
+                    <select id="billing_type" name="billing_type" required>
+                        <option value="">Select billing type</option>
+                        <option value="MONTHLY">Monthly</option>
+                        <option value="CREDIT_CARD">Credit Card</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="prepaid">Prepaid</label>
+                    <select id="prepaid" name="prepaid" required>
+                        <option value="">Select an option</option>
+                        <option value="Y">Yes</option>
+                        <option value="N">No</option>
+                    </select>
+                </div>
+
+                <div class="form-group hidden" id="cardGroup">
+                    <label for="card_last4">Last Four Card Digits</label>
+                    <input
+                        type="text"
+                        id="card_last4"
+                        name="card_last4"
+                        inputmode="numeric"
+                        maxlength="4"
+                        pattern="[0-9]{4}"
+                        placeholder="1234">
+                    <small>Only the last four digits are collected.</small>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- SPECIAL SHIPMENT INFORMATION -->
+        <section class="order-section">
+            <div class="section-heading">
+                <h2>Special Shipment Details</h2>
+                <p>Complete this section only if your shipment requires special handling.</p>
+            </div>
+
+            <div class="checkbox-grid">
+
+                <label class="checkbox-option">
+                    <input type="checkbox" id="hazardous" name="hazardous">
+                    <span>
+                        <strong>Hazardous Shipment</strong>
+                        <small>Contains hazardous materials.</small>
+                    </span>
+                </label>
+
+                <label class="checkbox-option">
+                    <input type="checkbox" id="international" name="international">
+                    <span>
+                        <strong>International Shipment</strong>
+                        <small>Will be shipped to another country.</small>
+                    </span>
+                </label>
+
+            </div>
+
+            <!-- HAZMAT DETAILS -->
+            <div id="hazmatFields" class="conditional-fields hidden">
+
+                <h3>Hazardous Material Details</h3>
+
+                <div class="form-group">
+                    <label for="hazmat_class">Hazmat Class</label>
+                    <input
+                        type="text"
+                        id="hazmat_class"
+                        name="hazmat_class"
+                        maxlength="70"
+                        placeholder="e.g. Class 9 - Lithium">
+                </div>
+
+            </div>
+
+            <!-- INTERNATIONAL DETAILS -->
+            <div id="internationalFields" class="conditional-fields hidden">
+
+                <h3>International Shipping Details</h3>
+
+                <div class="form-grid">
+
+                    <div class="form-group">
+                        <label for="destination_country">Destination Country</label>
+                        <input
+                            type="text"
+                            id="destination_country"
+                            name="destination_country"
+                            maxlength="50"
+                            placeholder="e.g. Canada">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="customs_declaration_no">
+                            Customs Declaration Number
+                        </label>
+                        <input
+                            type="text"
+                            id="customs_declaration_no"
+                            name="customs_declaration_no"
+                            maxlength="20"
+                            placeholder="Declaration number">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="declared_value">Declared Value ($)</label>
+                        <input
+                            type="number"
+                            id="declared_value"
+                            name="declared_value"
+                            min="0"
+                            step="0.01"
+                            placeholder="e.g. 150.00">
+                    </div>
+
+                </div>
+            </div>
+
+        </section>
+
+        <!-- SUBMIT -->
+        <div class="form-actions">
+            <button type="reset" class="btn-secondary" id="resetOrder">
+                Clear Form
+            </button>
+
+            <button type="submit" class="btn-primary" id="submitOrder">
+                Place Order
+            </button>
+        </div>
+
+    </form>
+
+    <!-- ORDER SUCCESS -->
+    <div id="orderSuccess" class="order-success hidden">
+        <h2>Order Submitted Successfully!</h2>
+        <p id="successMessage"></p>
+        <button type="button" id="newOrderButton" class="btn-primary">
+            Place Another Order
+        </button>
+    </div>
+
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/orders.js') }}"></script>
 {% endblock %}

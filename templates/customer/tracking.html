@@ -1,16 +1,255 @@
 {% extends "base.html" %}
 
-{% block title %}Employee Dashboard | PDMS{% endblock %}
+{% block title %}Package Tracking | PDMS{% endblock %}
+
+{% block styles %}
+<link rel="stylesheet"
+      href="{{ url_for('static', filename='css/tracking.css') }}">
+{% endblock %}
 
 {% block content %}
 
-{% include "partials/sidebar.html" %}
+<div class="tracking-page">
+    <!-- PAGE HEADER -->
+    <section class="tracking-header">
+        <div>
+            <h1>Package Tracking</h1>
+            <p>Welcome, {{ customer_name }}. Track your current and previous shipments.</p>
+        </div>
+    </section>
 
-<main class="main-content">
+    <!-- FLASH MESSAGES -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            <div class="tracking-flash-messages">
+                {% for category, message in messages %}
+                    <div class="tracking-alert {{ category }}">
+                        {{ message }}
+                    </div>
+                {% endfor %}
+            </div>
+        {% endif %}
+    {% endwith %}
 
-    <h1>Tracking</h1>
-    <!-- Customer tracking content goes here -->
+    <!-- CURRENT SHIPMENTS -->
+    <section class="tracking-section">
+        <div class="section-heading">
+            <div>
+                <h2>Current Shipments</h2>
+                <p>Packages that have not yet been delivered.</p>
+            </div>
+            <span class="section-count">
+                {{ current_orders|length }} Active
+            </span>
+        </div>
 
-</main>
+        {% if current_orders %}
+            <div class="current-orders-grid">
 
+                {% for order in current_orders %}
+                    <article class="order-tracking-card">
+
+                        <div class="order-card-header">
+                            <div>
+                                <span class="card-label">Order</span>
+                                <h3>#{{ order.order_id }}</h3>
+                            </div>
+
+                            <span class="status-badge
+                                {{ order.status|lower|replace('_', '-') }}">
+                                {{ order.status|replace('_', ' ')|title }}
+                            </span>
+                        </div>
+
+                        <div class="package-reference">
+                            <span>Tracking Number</span>
+                            <strong>
+                                PKG{{ "%06d"|format(order.package_id|int) }}
+                            </strong>
+                        </div>
+
+                        <div class="order-metadata">
+                            <div>
+                                <span>Order Date</span>
+                                <strong>{{ order.order_date }}</strong>
+                            </div>
+                            <div>
+                                <span>Last Updated</span>
+                                <strong>{{ order.event_time }}</strong>
+                            </div>
+                        </div>
+
+                        <div class="location-details">
+
+                            <div class="location-item">
+                                <span class="location-icon previous-icon">
+                                    <span></span>
+                                </span>
+                                <div>
+                                    <small>Previous Location</small>
+                                    <strong>{{ order.previous_location }}</strong>
+                                </div>
+                            </div>
+
+                            <div class="location-item">
+                                <span class="location-icon current-icon">
+                                    <span></span>
+                                </span>
+                                <div>
+                                    <small>Current Location</small>
+                                    <strong>{{ order.current_location }}</strong>
+                                </div>
+                            </div>
+
+                            <div class="location-item">
+                                <span class="location-icon next-icon">
+                                    <span></span>
+                                </span>
+                                <div>
+                                    <small>Next Destination</small>
+                                    <strong>{{ order.next_location }}</strong>
+                                </div>
+                            </div>
+
+                        </div>
+
+                        <button
+                            type="button"
+                            class="view-history-button"
+                            data-package-id="{{ order.package_id }}">
+                            View Tracking History
+                        </button>
+
+                    </article>
+                {% endfor %}
+
+            </div>
+        {% else %}
+            <div class="tracking-empty-state">
+                <div class="empty-icon">📦</div>
+                <h3>No Active Shipments</h3>
+                <p>You currently have no undelivered packages.</p>
+            </div>
+        {% endif %}
+    </section>
+
+    <!-- SEARCH PREVIOUS SHIPMENTS -->
+    <section class="tracking-section search-section">
+
+        <div class="section-heading">
+            <div>
+                <h2>Search Package History</h2>
+                <p>Enter a package ID to view its complete tracking history (use the numeric package ID, not the PKG prefix)</p>
+            </div>
+        </div>
+
+        <div class="tracking-search-form">
+            <div class="search-input-group">
+                
+                <input
+                    type="number"
+                    id="packageIdSearch"
+                    min="1"
+                    step="1"
+                    placeholder="Example: 1"
+                    autocomplete="off">
+            </div>
+
+            <button type="button" id="searchTrackingButton">
+                <span class="search-button-text">Search Package</span>
+                <span class="search-spinner" hidden></span>
+            </button>
+        </div>
+
+        <div id="searchMessage"
+             class="search-message"
+             role="status"
+             aria-live="polite"
+             hidden></div>
+
+    </section>
+
+    <!-- TRACKING SEARCH RESULTS -->
+    <section id="trackingResults"
+             class="tracking-section tracking-results"
+             hidden>
+
+        <div class="section-heading">
+            <div>
+                <h2>Tracking Details</h2>
+                <p>Package information and recorded shipment movements.</p>
+            </div>
+        </div>
+
+        <!-- PACKAGE SUMMARY -->
+        <div class="tracking-summary-card">
+
+            <div class="tracking-summary-header">
+                <div>
+                    <span class="card-label">Tracking Number</span>
+                    <h3 id="resultPackageId">PKG000000</h3>
+                </div>
+                <span id="resultStatus" class="status-badge">N/A</span>
+            </div>
+
+            <div class="tracking-summary-grid">
+
+                <div class="summary-item">
+                    <span>Order ID</span>
+                    <strong id="resultOrderId">N/A</strong>
+                </div>
+
+                <div class="summary-item">
+                    <span>Order Date</span>
+                    <strong id="resultOrderDate">N/A</strong>
+                </div>
+
+                <div class="summary-item">
+                    <span>Delivery Date</span>
+                    <strong id="resultDeliveryDate">N/A</strong>
+                </div>
+
+                <div class="summary-item">
+                    <span>Previous Location</span>
+                    <strong id="resultPreviousLocation">N/A</strong>
+                </div>
+
+                <div class="summary-item">
+                    <span>Current Location</span>
+                    <strong id="resultCurrentLocation">N/A</strong>
+                </div>
+
+                <div class="summary-item">
+                    <span>Next Destination</span>
+                    <strong id="resultNextLocation">N/A</strong>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- TRACKING TIMELINE -->
+        <div class="tracking-history-card">
+            <div class="history-heading">
+                <h3>Shipment Movement History</h3>
+                <span id="trackingEventCount">0 Events</span>
+            </div>
+
+            <div id="trackingTimeline" class="tracking-timeline">
+            </div>
+        </div>
+
+    </section>
+
+    <!-- ROUTE CONFIGURATION -->
+    <div
+        id="trackingConfig"
+        data-search-url="{{ url_for('search_package_tracking') }}">
+    </div>
+
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/tracking.js') }}"></script>
 {% endblock %}
