@@ -2,7 +2,7 @@
 
 ## Set Up
     #set up virtual environment
-    For macOS users: source venv/bin/activate 
+    source venv/bin/activate 
 
     #install dependencies 
     pip install -r requirements.txt
