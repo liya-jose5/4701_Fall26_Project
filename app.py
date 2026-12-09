@@ -7,12 +7,14 @@ from flask_login import (
     LoginManager, login_user, logout_user,
     login_required, current_user
 )
-from werkzeug.security import check_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 from config import Config
 from db.database import get_db_connection
 from models import User, load_user
 from decimal import Decimal, InvalidOperation
 import logging
+
+HASH_METHOD = "pbkdf2:sha1"   # password_hash is VARCHAR2(100); werkzeug's default is longer
 
 
 # HELPER FUNCTION
@@ -22,6 +24,25 @@ def get_database_user_id():
     role-prefixed user ID.
     """
     return int(current_user.id.split(":", 1)[1])
+
+
+def next_id(cursor, table, column):
+    """Next free primary key: highest existing id + 1 (the schema has no sequences).
+    Call it inside the same transaction as the INSERT that uses the id."""
+    cursor.execute(f"SELECT NVL(MAX({column}), 0) + 1 FROM SYSTEM.{table}")
+    return int(cursor.fetchone()[0])
+
+
+def db_message(exc):
+    """Short, user-facing text for the database errors a form can cause."""
+    t = str(exc)
+    if "ORA-00001" in t or "UNIQUE" in t.upper():
+        return "That e-mail address is already registered."
+    if "ORA-02290" in t or "CHECK" in t.upper():
+        return "One of the values is not allowed. Please check the form."
+    if "ORA-12899" in t:
+        return "One of the values is too long."
+    return None
 
 # --------------------------------------------------
 # FLASK CONFIGURATION
@@ -167,6 +188,163 @@ def login():
             if db is not None:
                 db.close()
     return render_template("partials/login.html")
+
+
+# --------------------------------------------------
+# TEMPLATE FILTER
+# --------------------------------------------------
+@app.template_filter("fdate")
+def format_date(value):
+    return value.strftime("%b %d, %Y") if hasattr(value, "strftime") else (value or "")
+
+
+# ============================================================
+# CUSTOMER REGISTRATION
+# ============================================================
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    if current_user.is_authenticated:
+        return redirect(url_for("home"))
+
+    if request.method == "POST":
+        f = {k: request.form.get(k, "").strip() for k in
+             ("name", "email", "street", "city", "state_name", "zip", "phone")}
+        password = request.form.get("password", "")
+
+        if not all(f[k] for k in ("name", "email", "street", "city", "state_name", "zip")):
+            flash("Please fill in every required field.", "error")
+        elif len(password) < 8:
+            flash("Password must be at least 8 characters.", "error")
+        elif password != request.form.get("confirm", ""):
+            flash("The two passwords do not match.", "error")
+        else:
+            db = cursor = None
+            try:
+                db = get_db_connection("customer")
+                cursor = db.cursor()
+                customer_id = next_id(cursor, "CUSTOMER", "CUSTOMER_ID")
+                cursor.execute("""
+                    INSERT INTO SYSTEM.CUSTOMER (
+                        customer_id, customer_name, email, password_hash,
+                        street_address, phone_number, city, state_name,
+                        zip_code, customer_type, created_at
+                    )
+                    VALUES (
+                        :customer_id, :name, :email, :pw,
+                        :street, :phone, :city, :state_name,
+                        :zip, 'REGULAR', SYSTIMESTAMP
+                    )
+                """, {
+                    "customer_id": customer_id,
+                    "name": f["name"],
+                    "email": f["email"],
+                    "pw": generate_password_hash(password, method=HASH_METHOD),
+                    "street": f["street"],
+                    "phone": f["phone"] or None,
+                    "city": f["city"],
+                    "state_name": f["state_name"].upper(),
+                    "zip": f["zip"]
+                })
+                db.commit()
+                flash("Account created. Please log in.", "success")
+                return redirect(url_for("login"))
+            except Exception as exc:
+                if db:
+                    db.rollback()
+                app.logger.exception("Registration failed")
+                flash(db_message(exc) or "Could not create the account.", "error")
+            finally:
+                if cursor:
+                    cursor.close()
+                if db:
+                    db.close()
+    return render_template("customer/register.html")
+
+
+# ============================================================
+# CUSTOMER ACCOUNT: modify details, change password, delete
+# ============================================================
+@app.route("/customer/account", methods=["GET", "POST"])
+@role_required("customer")
+def customer_account():
+    db = cursor = None
+    customer_id = get_database_user_id()
+    try:
+        db = get_db_connection("customer")
+        cursor = db.cursor()
+
+        if request.method == "POST":
+            action = request.form.get("action")
+            cursor.execute(
+                "SELECT password_hash FROM SYSTEM.CUSTOMER WHERE customer_id = :id",
+                {"id": customer_id})
+            stored_hash = cursor.fetchone()[0]
+
+            if action == "profile":
+                f = {k: request.form.get(k, "").strip() for k in
+                     ("name", "street", "city", "state_name", "zip", "phone")}
+                if not all(f[k] for k in ("name", "street", "city", "state_name", "zip")):
+                    flash("Please fill in every required field.", "error")
+                else:
+                    cursor.execute("""
+                        UPDATE SYSTEM.CUSTOMER
+                           SET customer_name = :name, street_address = :street,
+                               city = :city, state_name = :state_name,
+                               zip_code = :zip, phone_number = :phone
+                         WHERE customer_id = :id
+                    """, {"name": f["name"], "street": f["street"], "city": f["city"],
+                          "state_name": f["state_name"].upper(), "zip": f["zip"],
+                          "phone": f["phone"] or None, "id": customer_id})
+                    db.commit()
+                    flash("Your details were saved.", "success")
+
+            elif action == "password":
+                new = request.form.get("new_password", "")
+                if not check_password_hash(stored_hash, request.form.get("current_password", "")):
+                    flash("The current password is not correct.", "error")
+                elif len(new) < 8 or new != request.form.get("confirm_password", ""):
+                    flash("The new password needs 8+ characters and must match the confirmation.", "error")
+                else:
+                    cursor.execute(
+                        "UPDATE SYSTEM.CUSTOMER SET password_hash = :h WHERE customer_id = :id",
+                        {"h": generate_password_hash(new, method=HASH_METHOD), "id": customer_id})
+                    db.commit()
+                    flash("Your password was changed.", "success")
+
+            elif action == "delete":
+                if not check_password_hash(stored_hash, request.form.get("password", "")):
+                    flash("Password not correct. Your account was NOT deleted.", "error")
+                else:
+                    cursor.execute("DELETE FROM SYSTEM.CUSTOMER WHERE customer_id = :id",
+                                   {"id": customer_id})
+                    db.commit()
+                    logout_user()
+                    flash("Your account was deleted.", "success")
+                    return redirect(url_for("login"))
+            return redirect(url_for("customer_account"))
+
+        cursor.execute("""
+            SELECT customer_name, email, phone_number, street_address, city,
+                   state_name, zip_code, customer_type, created_at
+              FROM SYSTEM.CUSTOMER WHERE customer_id = :id
+        """, {"id": customer_id})
+        row = cursor.fetchone()
+        customer = dict(zip(
+            ["customer_name", "email", "phone_number", "street_address", "city",
+             "state_name", "zip_code", "customer_type", "created_at"], row))
+
+    except Exception as exc:
+        if db:
+            db.rollback()
+        app.logger.exception("Account page failed")
+        flash(db_message(exc) or "Unable to update your account.", "error")
+        return redirect(url_for("customer_orders"))
+    finally:
+        if cursor:
+            cursor.close()
+        if db:
+            db.close()
+    return render_template("customer/account.html", c=customer)
 
 
 
@@ -558,22 +736,11 @@ def place_customer_order():
         cursor = db.cursor()
 
         # -----------------------------------------
-        # GENERATE PRIMARY KEYS USING SEQUENCES
+        # GENERATE PRIMARY KEYS (highest id + 1)
         # -----------------------------------------
-        cursor.execute(
-            "SELECT SYSTEM.PACKAGE_ID_SEQ.NEXTVAL FROM DUAL"
-        )
-        package_id = cursor.fetchone()[0]
-
-        cursor.execute(
-            "SELECT SYSTEM.ORDER_ID_SEQ.NEXTVAL FROM DUAL"
-        )
-        order_id = cursor.fetchone()[0]
-
-        cursor.execute(
-            "SELECT SYSTEM.BILLING_ID_SEQ.NEXTVAL FROM DUAL"
-        )
-        billing_id = cursor.fetchone()[0]
+        package_id = next_id(cursor, "PACKAGE_SPECS", "PACKAGE_ID")
+        order_id = next_id(cursor, "CUSTOMER_ORDER", "ORDER_ID")
+        billing_id = next_id(cursor, "BILLING", "BILLING_ID")
 
         # -----------------------------------------
         # INSERT PACKAGE
@@ -660,10 +827,7 @@ def place_customer_order():
         # -----------------------------------------
         if hazardous == "Y" or international == "Y":
 
-            cursor.execute(
-                "SELECT SYSTEM.SPECIAL_ID_SEQ.NEXTVAL FROM DUAL"
-            )
-            special_id = cursor.fetchone()[0]
+            special_id = next_id(cursor, "SPECIAL_SHIPMENTS", "SPECIAL_ID")
 
             cursor.execute("""
                 INSERT INTO SYSTEM.SPECIAL_SHIPMENTS (
@@ -983,13 +1147,13 @@ def submit_return_request():
         # --------------------------------------------------
         # 5. INSERT RETURN REQUEST
         # --------------------------------------------------
-        # RETURN_ID: generated by Oracle sequence
+        # RETURN_ID: highest existing id + 1
         # RETURN_DATE: current Oracle database date
         # REFUND_AMOUNT: NULL until reviewed by an employee
         # RETURN_STATUS: REQUESTED
         # --------------------------------------------------
 
-        return_id_var = cursor.var(int)
+        new_return_id = next_id(cursor, "RETURN_ORDERS", "RETURN_ID")
 
         cursor.execute("""
             INSERT INTO SYSTEM.RETURN_ORDERS (
@@ -1001,21 +1165,18 @@ def submit_return_request():
                 order_id
             )
             VALUES (
-                SYSTEM.RETURN_ORDERS_SEQ.NEXTVAL,
+                :return_id,
                 SYSDATE,
                 :reason,
                 NULL,
                 'REQUESTED',
                 :order_id
             )
-            RETURNING return_id INTO :new_return_id
         """, {
+            "return_id": new_return_id,
             "reason": reason,
-            "order_id": order_id,
-            "new_return_id": return_id_var
+            "order_id": order_id
         })
-
-        new_return_id = return_id_var.getvalue()[0]
 
         db.commit()
 
@@ -1062,60 +1223,12 @@ def employee_customers_report():
         # 1. Retrieve customer information and statistics
         # --------------------------------------------------
         cursor.execute("""
-            WITH order_stats AS (
-                SELECT
-                    co.customer_id,
-                    COUNT(*) AS total_orders
-                FROM SYSTEM.CUSTOMER_ORDER co
-                GROUP BY co.customer_id
-            ),
-
-            return_stats AS (
-                SELECT
-                    co.customer_id,
-                    COUNT(DISTINCT ro.return_id) AS total_returns
-                FROM SYSTEM.CUSTOMER_ORDER co
-                JOIN SYSTEM.RETURN_ORDERS ro
-                    ON ro.order_id = co.order_id
-                GROUP BY co.customer_id
-            ),
-
-            billing_stats AS (
-                SELECT
-                    b.customer_id,
-                    SUM(b.amount) AS total_billed
-                FROM SYSTEM.BILLING b
-                GROUP BY b.customer_id
-            )
-
-            SELECT
-                c.customer_id,
-                c.customer_name,
-                c.email,
-                c.phone_number,
-                c.street_address,
-                c.city,
-                c.state_name,
-                c.zip_code,
-                c.customer_type,
-                c.created_at,
-
-                NVL(os.total_orders, 0) AS total_orders,
-                NVL(rs.total_returns, 0) AS total_returns,
-                NVL(bs.total_billed, 0) AS total_billed
-
-            FROM SYSTEM.CUSTOMER c
-
-            LEFT JOIN order_stats os
-                ON os.customer_id = c.customer_id
-
-            LEFT JOIN return_stats rs
-                ON rs.customer_id = c.customer_id
-
-            LEFT JOIN billing_stats bs
-                ON bs.customer_id = c.customer_id
-
-            ORDER BY c.customer_id
+            SELECT customer_id, customer_name, email, phone_number,
+                   street_address, city, state_name, zip_code,
+                   customer_type, created_at,
+                   total_orders, total_returns, total_billed
+            FROM SYSTEM.V_CUSTOMER_REPORT
+            ORDER BY customer_id
         """)
         customer_rows = cursor.fetchall()
         customers = []
@@ -1260,12 +1373,12 @@ def employee_billing():
         # =================================
         cursor.execute("""
             SELECT
-                EXTRACT(YEAR FROM BILLING_DATE) AS BILLING_YEAR,
-                NVL(SUM(AMOUNT), 0) AS TOTAL_BILLING
-            FROM SYSTEM.BILLING
-            WHERE BILLING_DATE IS NOT NULL
-            GROUP BY EXTRACT(YEAR FROM BILLING_DATE)
-            ORDER BY BILLING_YEAR
+                EXTRACT(YEAR FROM billing_date) AS billing_year,
+                NVL(SUM(amount), 0) AS total_billing
+            FROM SYSTEM.V_BILLING_REPORT
+            WHERE billing_date IS NOT NULL
+            GROUP BY EXTRACT(YEAR FROM billing_date)
+            ORDER BY billing_year
         """)
 
         yearly_billing = [
@@ -1281,12 +1394,10 @@ def employee_billing():
         # =================================
         cursor.execute("""
             SELECT
-                LOWER(CUSTOMER_TYPE) AS CUSTOMER_TYPE,
-                NVL(SUM(B.AMOUNT), 0) AS TOTAL_BILLING
-            FROM SYSTEM.CUSTOMER C
-            LEFT JOIN SYSTEM.BILLING B
-                ON C.CUSTOMER_ID = B.CUSTOMER_ID
-            GROUP BY LOWER(CUSTOMER_TYPE)
+                LOWER(customer_type) AS customer_type,
+                NVL(SUM(amount), 0) AS total_billing
+            FROM SYSTEM.V_BILLING_REPORT
+            GROUP BY LOWER(customer_type)
         """)
 
         for row in cursor.fetchall():
@@ -1325,51 +1436,12 @@ def employee_billing():
         # 4. BILLING INFORMATION TABLE
         # =================================
         cursor.execute("""
-            WITH return_stats AS (
-                SELECT
-                    ORDER_ID,
-                    MAX(RETURN_DATE) AS RETURN_DATE,
-                    SUM(NVL(REFUND_AMOUNT, 0)) AS TOTAL_REFUND,
-                    LISTAGG(RETURN_STATUS, ', ')
-                        WITHIN GROUP (ORDER BY RETURN_DATE)
-                        AS RETURN_STATUS
-                FROM SYSTEM.RETURN_ORDERS
-                GROUP BY ORDER_ID
-            )
-
-            SELECT
-                B.BILLING_ID,
-                B.BILLING_DATE,
-                B.BILLING_TYPE,
-                B.PREPAID,
-                B.CARD_LAST4,
-                B.AMOUNT,
-                B.PAYMENT_STATUS,
-
-                C.CUSTOMER_ID,
-                C.CUSTOMER_NAME,
-                C.CUSTOMER_TYPE,
-
-                CO.ORDER_ID,
-                CO.ORDER_DATE,
-                CO.DELIVERY_DATE,
-
-                RS.RETURN_DATE,
-                NVL(RS.TOTAL_REFUND, 0) AS REFUND_AMOUNT,
-                NVL(RS.RETURN_STATUS, 'N/A') AS RETURN_STATUS
-
-            FROM SYSTEM.BILLING B
-
-            LEFT JOIN SYSTEM.CUSTOMER C
-                ON B.CUSTOMER_ID = C.CUSTOMER_ID
-
-            LEFT JOIN SYSTEM.CUSTOMER_ORDER CO
-                ON B.ORDER_ID = CO.ORDER_ID
-
-            LEFT JOIN return_stats RS
-                ON CO.ORDER_ID = RS.ORDER_ID
-
-            ORDER BY B.BILLING_DATE DESC, B.BILLING_ID DESC
+            SELECT billing_id, billing_date, billing_type, prepaid, card_last4,
+                   amount, payment_status, customer_id, customer_name,
+                   customer_type, order_id, order_date, delivery_date,
+                   return_date, refund_amount, return_status
+            FROM SYSTEM.V_BILLING_REPORT
+            ORDER BY billing_date DESC, billing_id DESC
         """)
         columns = [column[0].lower() for column in cursor.description]
         billing_records = [
@@ -1808,6 +1880,10 @@ def reroute_package():
         # Use the authenticated employee's numeric database ID.
         employee_id = get_database_user_id()
 
+        # The schema has no sequence: take the next two free tracking ids.
+        departed_id = next_id(cursor, "TRACKING", "TRACKING_ID")
+        arrived_id = departed_id + 1
+
         # Record departure from the source warehouse.
         cursor.execute("""
             INSERT INTO SYSTEM.TRACKING (
@@ -1822,7 +1898,7 @@ def reroute_package():
                 employee_id
             )
             VALUES (
-                SYSTEM.TRACKING_SEQ.NEXTVAL,
+                :tracking_id,
                 :package_id,
                 :transport_id,
                 'DEPARTED',
@@ -1833,6 +1909,7 @@ def reroute_package():
                 :employee_id
             )
         """, {
+            "tracking_id": departed_id,
             "package_id": package_id,
             "transport_id": transport_id,
             "source_name": source_name,
@@ -1856,7 +1933,7 @@ def reroute_package():
                 employee_id
             )
             VALUES (
-                SYSTEM.TRACKING_SEQ.NEXTVAL,
+                :tracking_id,
                 :package_id,
                 :transport_id,
                 'ARRIVED',
@@ -1867,6 +1944,7 @@ def reroute_package():
                 :employee_id
             )
         """, {
+            "tracking_id": arrived_id,
             "package_id": package_id,
             "transport_id": transport_id,
             "destination_name": destination_name,
