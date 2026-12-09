@@ -1,16 +1,243 @@
+
 {% extends "base.html" %}
 
-{% block title %}Employee Dashboard | PDMS{% endblock %}
+{% block title %}Returns | PDMS{% endblock %}
+
+{% block styles %}
+<link rel="stylesheet"
+      href="{{ url_for('static', filename='css/returns.css') }}">
+{% endblock %}
 
 {% block content %}
 
-{% include "partials/sidebar.html" %}
+<div class="returns-page"
+     data-submit-url="{{ url_for('submit_return_request') }}">
 
-<main class="main-content">
+    <div class="returns-header">
+        <div>
+            <h1>Returns</h1>
+            <p>Request a return for one of your delivered packages.</p>
+        </div>
+    </div>
 
-    <h1>Returns</h1>
-    <!-- Customer returns content goes here -->
+    {% if page_error %}
+        <div class="alert alert-error">
+            {{ page_error }}
+        </div>
+    {% endif %}
 
-</main>
+    <div id="returnMessage"
+         class="alert"
+         role="status"
+         aria-live="polite"
+         hidden>
+    </div>
 
+    <!-- =========================================
+         RETURN REQUEST FORM
+    ========================================== -->
+
+    <section class="return-card">
+
+        <div class="section-heading">
+            <h2>Submit a Return Request</h2>
+            <p>Select a delivered order and tell us why you want to return it.</p>
+        </div>
+
+        {% if eligible_orders %}
+
+        <form id="returnForm">
+
+            <div class="form-group">
+                <label for="orderId">Select Order</label>
+
+                <select id="orderId" name="order_id" required>
+                    <option value="">Choose a delivered order</option>
+
+                    {% for order in eligible_orders %}
+                    <option value="{{ order.order_id }}">
+                        Order #{{ order.order_id }}
+                        — {{ order.tracking_number }}
+                        — Delivered {{ order.delivery_date }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- Selected order details -->
+
+            <div id="orderDetails" class="order-details" hidden>
+
+                <h3>Selected Order Details</h3>
+
+                <div class="order-detail-grid">
+
+                    <div>
+                        <span>Order ID</span>
+                        <strong id="detailOrderId">—</strong>
+                    </div>
+
+                    <div>
+                        <span>Tracking Number</span>
+                        <strong id="detailTracking">—</strong>
+                    </div>
+
+                    <div>
+                        <span>Package Size</span>
+                        <strong id="detailSize">—</strong>
+                    </div>
+
+                    <div>
+                        <span>Weight</span>
+                        <strong id="detailWeight">—</strong>
+                    </div>
+
+                    <div>
+                        <span>Order Date</span>
+                        <strong id="detailOrderDate">—</strong>
+                    </div>
+
+                    <div>
+                        <span>Delivery Date</span>
+                        <strong id="detailDeliveryDate">—</strong>
+                    </div>
+
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="returnReason">Reason for Return</label>
+
+                <select id="returnReason" name="reason" required>
+                    <option value="">Select a reason</option>
+                    <option value="Damaged package">Damaged package</option>
+                    <option value="Wrong item received">Wrong item received</option>
+                    <option value="Item not as described">Item not as described</option>
+                    <option value="Missing items">Missing items</option>
+                    <option value="Incorrect delivery">Incorrect delivery</option>
+                    <option value="Other">Other</option>
+                </select>
+
+                <small>
+                    The reason must fit within the database's 50-character limit.
+                </small>
+            </div>
+
+            <div class="return-notice">
+                <strong>Refund information</strong>
+                <p>
+                    Your request will initially be marked as
+                    <strong>REQUESTED</strong>. The refund amount will be
+                    determined after your request is reviewed.
+                </p>
+            </div>
+
+            <button type="submit"
+                    id="submitReturnButton"
+                    class="submit-button">
+                Submit Return Request
+            </button>
+
+        </form>
+
+        {% else %}
+
+        <div class="empty-state">
+            <h3>No Eligible Orders</h3>
+            <p>
+                You currently have no delivered orders available for return,
+                or all delivered orders already have return requests.
+            </p>
+        </div>
+
+        {% endif %}
+
+    </section>
+
+
+    <!-- =========================================
+         RETURN HISTORY TABLE
+    ========================================== -->
+
+    <section class="return-card history-card">
+
+        <div class="section-heading">
+            <h2>Return History</h2>
+            <p>Review the status of your previous return requests.</p>
+        </div>
+
+        {% if return_history %}
+
+        <div class="table-container">
+
+            <table class="returns-table">
+
+                <thead>
+                    <tr>
+                        <th>Return ID</th>
+                        <th>Order ID</th>
+                        <th>Tracking Number</th>
+                        <th>Return Date</th>
+                        <th>Reason</th>
+                        <th>Refund Amount</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                    {% for item in return_history %}
+
+                    <tr>
+                        <td>{{ item.return_id }}</td>
+                        <td>{{ item.order_id }}</td>
+                        <td>{{ item.tracking_number }}</td>
+                        <td>{{ item.return_date or "—" }}</td>
+                        <td>{{ item.reason or "—" }}</td>
+
+                        <td>
+                            {% if item.refund_amount is not none %}
+                                ${{ "%.2f"|format(item.refund_amount) }}
+                            {% else %}
+                                Pending review
+                            {% endif %}
+                        </td>
+
+                        <td>
+                            <span class="status-badge
+                                status-{{ item.return_status|lower }}">
+                                {{ item.return_status }}
+                            </span>
+                        </td>
+                    </tr>
+
+                    {% endfor %}
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+        {% else %}
+
+        <div class="empty-state">
+            <p>You have not submitted any return requests yet.</p>
+        </div>
+
+        {% endif %}
+
+    </section>
+
+</div>
+
+{% endblock %}
+
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/returns.js') }}"></script>
+
+<script id="eligibleOrdersData" type="application/json">
+{{ eligible_orders | tojson }}
+</script>
 {% endblock %}

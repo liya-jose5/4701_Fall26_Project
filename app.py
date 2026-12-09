@@ -11,6 +11,9 @@ from werkzeug.security import check_password_hash
 from config import Config
 from db.database import get_db_connection
 from models import User, load_user
+from decimal import Decimal, InvalidOperation
+import logging
+
 
 # HELPER FUNCTION
 def get_database_user_id():
@@ -425,7 +428,7 @@ def search_package_tracking():
 # --------------------------------------------------
 # CUSTOMER ORDERS
 # --------------------------------------------------
-@app.route("/customer/orders")
+@app.route("/customer/orders", methods=["GET"])
 @role_required("customer")
 def customer_orders():
     return render_template(
@@ -433,16 +436,615 @@ def customer_orders():
         customer_name=current_user.name
     )
 
-# --------------------------------------------------
-# CUSTOMER RETURNS
-# --------------------------------------------------
-@app.route("/customer/returns")
+
+@app.route("/customer/orders/place", methods=["POST"])
+@role_required("customer")
+def place_customer_order():
+
+    db = None
+    cursor = None
+
+    try:
+        data = request.get_json(silent=True) or {}
+
+        # -----------------------------------------
+        # GET AUTHENTICATED CUSTOMER
+        # -----------------------------------------
+        customer_id = get_database_user_id()
+
+        # -----------------------------------------
+        # PACKAGE INFORMATION
+        # -----------------------------------------
+        package_size = str(data.get("package_size", "")).upper().strip()
+
+        valid_sizes = ["SMALL", "MEDIUM", "LARGE", "OVERSIZE"]
+
+        if package_size not in valid_sizes:
+            return jsonify({
+                "success": False,
+                "message": "Please select a valid package size."
+            }), 400
+
+        try:
+            weight = Decimal(str(data.get("weight_lbs", "")))
+            amount = Decimal(str(data.get("amount", "")))
+
+            if not weight.is_finite() or weight <= 0:
+                raise ValueError("Invalid weight.")
+
+            if not amount.is_finite() or amount < 0:
+                raise ValueError("Invalid amount.")
+
+        except (InvalidOperation, ValueError, TypeError):
+            return jsonify({
+                "success": False,
+                "message": "Enter a valid package weight and shipping amount."
+            }), 400
+
+        # -----------------------------------------
+        # BILLING INFORMATION
+        # -----------------------------------------
+        billing_type = str(data.get("billing_type", "")).upper().strip()
+        prepaid = str(data.get("prepaid", "")).upper().strip()
+        card_last4 = str(data.get("card_last4", "")).strip()
+
+        if billing_type not in ["MONTHLY", "CREDIT_CARD"]:
+            return jsonify({
+                "success": False,
+                "message": "Select a valid billing type."
+            }), 400
+
+        if prepaid not in ["Y", "N"]:
+            return jsonify({
+                "success": False,
+                "message": "Select whether the shipment is prepaid."
+            }), 400
+
+        if billing_type == "CREDIT_CARD":
+            if not card_last4.isdigit() or len(card_last4) != 4:
+                return jsonify({
+                    "success": False,
+                    "message": "Enter the last four digits of your card."
+                }), 400
+        else:
+            card_last4 = None
+
+        # -----------------------------------------
+        # SPECIAL SHIPMENT INFORMATION
+        # -----------------------------------------
+        hazardous = "Y" if data.get("hazardous") else "N"
+        international = "Y" if data.get("international") else "N"
+
+        hazmat_class = str(data.get("hazmat_class", "")).strip() or None
+        destination_country = (
+            str(data.get("destination_country", "")).strip() or None
+        )
+        customs_declaration_no = (
+            str(data.get("customs_declaration_no", "")).strip() or None
+        )
+
+        declared_value = None
+
+        if hazardous == "Y" and not hazmat_class:
+            return jsonify({
+                "success": False,
+                "message": "Enter the hazmat class for hazardous shipments."
+            }), 400
+
+        if international == "Y":
+
+            if not destination_country or not customs_declaration_no:
+                return jsonify({
+                    "success": False,
+                    "message": "Enter the destination country and customs declaration number."
+                }), 400
+
+            try:
+                declared_value = Decimal(str(data.get("declared_value", "")))
+
+                if not declared_value.is_finite() or declared_value < 0:
+                    raise ValueError("Invalid declared value.")
+
+            except (InvalidOperation, ValueError, TypeError):
+                return jsonify({
+                    "success": False,
+                    "message": "Enter a valid declared value."
+                }), 400
+
+        # -----------------------------------------
+        # CONNECT TO ORACLE
+        # -----------------------------------------
+        db = get_db_connection("customer")
+        cursor = db.cursor()
+
+        # -----------------------------------------
+        # GENERATE PRIMARY KEYS USING SEQUENCES
+        # -----------------------------------------
+        cursor.execute(
+            "SELECT SYSTEM.PACKAGE_ID_SEQ.NEXTVAL FROM DUAL"
+        )
+        package_id = cursor.fetchone()[0]
+
+        cursor.execute(
+            "SELECT SYSTEM.ORDER_ID_SEQ.NEXTVAL FROM DUAL"
+        )
+        order_id = cursor.fetchone()[0]
+
+        cursor.execute(
+            "SELECT SYSTEM.BILLING_ID_SEQ.NEXTVAL FROM DUAL"
+        )
+        billing_id = cursor.fetchone()[0]
+
+        # -----------------------------------------
+        # INSERT PACKAGE
+        # -----------------------------------------
+        cursor.execute("""
+            INSERT INTO SYSTEM.PACKAGE_SPECS (
+                PACKAGE_ID,
+                PACKAGE_SIZE,
+                WEIGHT_LBS
+            )
+            VALUES (
+                :package_id,
+                :package_size,
+                :weight
+            )
+        """, {
+            "package_id": package_id,
+            "package_size": package_size,
+            "weight": weight
+        })
+
+        # -----------------------------------------
+        # INSERT CUSTOMER ORDER
+        # -----------------------------------------
+        cursor.execute("""
+            INSERT INTO SYSTEM.CUSTOMER_ORDER (
+                ORDER_ID,
+                ORDER_DATE,
+                DELIVERY_DATE,
+                CUSTOMER_ID,
+                PACKAGE_ID
+            )
+            VALUES (
+                :order_id,
+                SYSDATE,
+                NULL,
+                :customer_id,
+                :package_id
+            )
+        """, {
+            "order_id": order_id,
+            "customer_id": customer_id,
+            "package_id": package_id
+        })
+
+        # -----------------------------------------
+        # INSERT BILLING
+        # -----------------------------------------
+        cursor.execute("""
+            INSERT INTO SYSTEM.BILLING (
+                BILLING_ID,
+                BILLING_TYPE,
+                PREPAID,
+                CARD_LAST4,
+                AMOUNT,
+                BILLING_DATE,
+                PAYMENT_STATUS,
+                CUSTOMER_ID,
+                ORDER_ID
+            )
+            VALUES (
+                :billing_id,
+                :billing_type,
+                :prepaid,
+                :card_last4,
+                :amount,
+                SYSDATE,
+                'PENDING',
+                :customer_id,
+                :order_id
+            )
+        """, {
+            "billing_id": billing_id,
+            "billing_type": billing_type,
+            "prepaid": prepaid,
+            "card_last4": card_last4,
+            "amount": amount,
+            "customer_id": customer_id,
+            "order_id": order_id
+        })
+
+        # -----------------------------------------
+        # INSERT SPECIAL SHIPMENT IF APPLICABLE
+        # -----------------------------------------
+        if hazardous == "Y" or international == "Y":
+
+            cursor.execute(
+                "SELECT SYSTEM.SPECIAL_ID_SEQ.NEXTVAL FROM DUAL"
+            )
+            special_id = cursor.fetchone()[0]
+
+            cursor.execute("""
+                INSERT INTO SYSTEM.SPECIAL_SHIPMENTS (
+                    SPECIAL_ID,
+                    HAZARDOUS,
+                    HAZMAT_CLASS,
+                    INTERNATIONAL,
+                    DESTINATION_COUNTRY,
+                    CUSTOMS_DECLARATION_NO,
+                    DECLARED_VALUE,
+                    PACKAGE_ID
+                )
+                VALUES (
+                    :special_id,
+                    :hazardous,
+                    :hazmat_class,
+                    :international,
+                    :destination_country,
+                    :customs_declaration_no,
+                    :declared_value,
+                    :package_id
+                )
+            """, {
+                "special_id": special_id,
+                "hazardous": hazardous,
+                "hazmat_class": hazmat_class,
+                "international": international,
+                "destination_country": destination_country,
+                "customs_declaration_no": customs_declaration_no,
+                "declared_value": declared_value,
+                "package_id": package_id
+            })
+
+        # -----------------------------------------
+        # COMMIT TRANSACTION
+        # -----------------------------------------
+        db.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Your order was successfully placed!",
+            "order_id": order_id,
+            "package_id": package_id,
+            "tracking_number": f"PKG{package_id:06d}"
+        }), 201
+
+    except Exception:
+        if db:
+            db.rollback()
+
+        app.logger.exception("Customer order submission failed")
+
+        return jsonify({
+            "success": False,
+            "message": "Unable to place your order. Please try again."
+        }), 500
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if db:
+            db.close()
+
+
+# ==========================================================
+# CUSTOMER RETURNS PAGE
+# ==========================================================
+
+@app.route("/customer/returns", methods=["GET"])
 @role_required("customer")
 def customer_returns():
-    return render_template(
-        "customer/returns.html",
-        customer_name=current_user.name
-    )
+
+    db = None
+    cursor = None
+
+    try:
+        db = get_db_connection("customer")
+        cursor = db.cursor()
+
+        customer_id = get_database_user_id()
+
+        # --------------------------------------------------
+        # 1. GET ORDERS ELIGIBLE FOR RETURN
+        # --------------------------------------------------
+        # Only delivered orders are eligible.
+        # An order with an existing return request is excluded.
+        # V_PURCHASE_HISTORY provides order/package information.
+        # IX_RETURN_ORDER supports the return-order lookup.
+        # --------------------------------------------------
+
+        cursor.execute("""
+            SELECT
+                ph.order_id,
+                ph.package_id,
+                ph.tracking_number,
+                ph.package_size,
+                ph.weight_lbs,
+                ph.order_date,
+                ph.delivery_date,
+                ph.amount,
+                ph.payment_status
+
+            FROM SYSTEM.V_PURCHASE_HISTORY ph
+
+            WHERE ph.customer_id = :customer_id
+              AND ph.delivery_date IS NOT NULL
+
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM SYSTEM.RETURN_ORDERS r
+                  WHERE r.order_id = ph.order_id
+              )
+
+            ORDER BY ph.delivery_date DESC, ph.order_id DESC
+        """, {
+            "customer_id": customer_id
+        })
+
+        eligible_orders = []
+
+        for row in cursor.fetchall():
+
+            eligible_orders.append({
+                "order_id": row[0],
+                "package_id": row[1],
+                "tracking_number": row[2],
+                "package_size": row[3],
+                "weight_lbs": float(row[4]) if row[4] is not None else None,
+                "order_date": row[5].strftime("%Y-%m-%d") if row[5] else None,
+                "delivery_date": row[6].strftime("%Y-%m-%d") if row[6] else None,
+                "amount": float(row[7]) if row[7] is not None else 0,
+                "payment_status": row[8]
+            })
+
+        # --------------------------------------------------
+        # 2. GET CUSTOMER'S PREVIOUS RETURN REQUESTS
+        # --------------------------------------------------
+
+        cursor.execute("""
+            SELECT
+                r.return_id,
+                r.order_id,
+                co.package_id,
+                'PKG' || LPAD(TO_CHAR(co.package_id), 6, '0') AS tracking_number,
+                r.return_date,
+                r.reason,
+                r.refund_amount,
+                r.return_status
+
+            FROM SYSTEM.RETURN_ORDERS r
+
+            INNER JOIN SYSTEM.CUSTOMER_ORDER co
+                ON co.order_id = r.order_id
+
+            WHERE co.customer_id = :customer_id
+
+            ORDER BY r.return_date DESC, r.return_id DESC
+        """, {
+            "customer_id": customer_id
+        })
+
+        return_history = []
+
+        for row in cursor.fetchall():
+
+            return_history.append({
+                "return_id": row[0],
+                "order_id": row[1],
+                "package_id": row[2],
+                "tracking_number": row[3],
+                "return_date": row[4].strftime("%Y-%m-%d") if row[4] else None,
+                "reason": row[5],
+                "refund_amount": float(row[6]) if row[6] is not None else None,
+                "return_status": row[7]
+            })
+
+        return render_template(
+            "customer/returns.html",
+            customer_name=current_user.name,
+            eligible_orders=eligible_orders,
+            return_history=return_history
+        )
+
+    except Exception:
+        logging.exception("Customer returns page failed")
+        return render_template(
+            "customer/returns.html",
+            customer_name=current_user.name,
+            eligible_orders=[],
+            return_history=[],
+            page_error="Unable to load your return information."
+        ), 500
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if db:
+            db.close()
+
+
+# ==========================================================
+# SUBMIT CUSTOMER RETURN REQUEST
+# ==========================================================
+
+@app.route("/customer/returns/submit", methods=["POST"])
+@role_required("customer")
+def submit_return_request():
+
+    db = None
+    cursor = None
+
+    try:
+        data = request.get_json(silent=True) or {}
+
+        customer_id = get_database_user_id()
+
+        # --------------------------------------------------
+        # 1. VALIDATE FORM DATA
+        # --------------------------------------------------
+
+        order_id = data.get("order_id")
+        reason = (data.get("reason") or "").strip()
+
+        try:
+            order_id = int(order_id)
+        except (TypeError, ValueError):
+            return jsonify({
+                "success": False,
+                "message": "Please select a valid order."
+            }), 400
+
+        if order_id <= 0:
+            return jsonify({
+                "success": False,
+                "message": "Please select a valid order."
+            }), 400
+
+        if not reason:
+            return jsonify({
+                "success": False,
+                "message": "Please provide a reason for the return."
+            }), 400
+
+        if len(reason) > 50:
+            return jsonify({
+                "success": False,
+                "message": "The return reason must be 50 characters or fewer."
+            }), 400
+
+        # --------------------------------------------------
+        # 2. CONNECT TO ORACLE
+        # --------------------------------------------------
+
+        db = get_db_connection("customer")
+        cursor = db.cursor()
+
+        # --------------------------------------------------
+        # 3. VERIFY ORDER OWNERSHIP AND LOCK THE ORDER
+        # --------------------------------------------------
+        # FOR UPDATE prevents two concurrent submissions from
+        # passing the duplicate-return check for this order.
+        # --------------------------------------------------
+
+        cursor.execute("""
+            SELECT order_id, delivery_date
+            FROM SYSTEM.CUSTOMER_ORDER
+            WHERE order_id = :order_id
+              AND customer_id = :customer_id
+            FOR UPDATE
+        """, {
+            "order_id": order_id,
+            "customer_id": customer_id
+        })
+
+        order = cursor.fetchone()
+
+        if not order:
+            db.rollback()
+
+            return jsonify({
+                "success": False,
+                "message": "This order does not belong to your account."
+            }), 403
+
+        if order[1] is None:
+            db.rollback()
+
+            return jsonify({
+                "success": False,
+                "message": "Only delivered orders can be returned."
+            }), 400
+
+        # --------------------------------------------------
+        # 4. CHECK FOR AN EXISTING RETURN REQUEST
+        # --------------------------------------------------
+
+        cursor.execute("""
+            SELECT COUNT(*)
+            FROM SYSTEM.RETURN_ORDERS
+            WHERE order_id = :order_id
+        """, {
+            "order_id": order_id
+        })
+
+        existing_return = cursor.fetchone()[0]
+
+        if existing_return > 0:
+            db.rollback()
+
+            return jsonify({
+                "success": False,
+                "message": "A return request already exists for this order."
+            }), 409
+
+        # --------------------------------------------------
+        # 5. INSERT RETURN REQUEST
+        # --------------------------------------------------
+        # RETURN_ID: generated by Oracle sequence
+        # RETURN_DATE: current Oracle database date
+        # REFUND_AMOUNT: NULL until reviewed by an employee
+        # RETURN_STATUS: REQUESTED
+        # --------------------------------------------------
+
+        return_id_var = cursor.var(int)
+
+        cursor.execute("""
+            INSERT INTO SYSTEM.RETURN_ORDERS (
+                return_id,
+                return_date,
+                reason,
+                refund_amount,
+                return_status,
+                order_id
+            )
+            VALUES (
+                SYSTEM.RETURN_ORDERS_SEQ.NEXTVAL,
+                SYSDATE,
+                :reason,
+                NULL,
+                'REQUESTED',
+                :order_id
+            )
+            RETURNING return_id INTO :new_return_id
+        """, {
+            "reason": reason,
+            "order_id": order_id,
+            "new_return_id": return_id_var
+        })
+
+        new_return_id = return_id_var.getvalue()[0]
+
+        db.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Your return request was submitted successfully.",
+            "return_id": new_return_id,
+            "order_id": order_id,
+            "return_status": "REQUESTED"
+        }), 201
+
+    except Exception:
+        if db:
+            db.rollback()
+
+        logging.exception("Return request submission failed")
+
+        return jsonify({
+            "success": False,
+            "message": "An error occurred while submitting your return request."
+        }), 500
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if db:
+            db.close()
+
 
 # --------------------------------------------------
 # EMPLOYEE CUSTOMERS REPORT
