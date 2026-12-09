@@ -553,48 +553,48 @@ SELECT b.customer_id,
  -- customers: read their own data through the app's WHERE customer_id = :id,
 -- register, ship, request returns. Cannot touch Tracking, Employee,
 -- Warehouse or Transportation, and cannot read the audit view.
-GRANT SELECT ON Customer TO pdms_customer_role;
-GRANT SELECT ON Package_Specs TO pdms_customer_role;
-GRANT SELECT ON Customer_Order TO pdms_customer_role;
-GRANT SELECT ON Billing TO pdms_customer_role;
-GRANT SELECT ON Return_Orders TO pdms_customer_role;
-GRANT SELECT ON Special_Shipments TO pdms_customer_role;
-GRANT SELECT ON V_Purchase_History TO pdms_customer_role;
-GRANT SELECT ON V_Tracking_History TO pdms_customer_role;
-GRANT SELECT ON V_Package_Status TO pdms_customer_role;
-GRANT SELECT ON V_Monthly_Statement TO pdms_customer_role;
-GRANT INSERT ON Customer TO pdms_customer_role;
-GRANT INSERT ON Package_Specs TO pdms_customer_role;
-GRANT INSERT ON Customer_Order TO pdms_customer_role;
-GRANT INSERT ON Billing TO pdms_customer_role;
-GRANT INSERT ON Return_Orders TO pdms_customer_role;
-GRANT INSERT ON Special_Shipments TO pdms_customer_role;
-GRANT UPDATE (customer_name, phone_number, street_address, city, state_name, zip_code, password_hash) ON Customer TO pdms_customer_role;
+GRANT SELECT ON Customer TO customer_role;
+GRANT SELECT ON Package_Specs TO customer_role;
+GRANT SELECT ON Customer_Order TO customer_role;
+GRANT SELECT ON Billing TO customer_role;
+GRANT SELECT ON Return_Orders TO customer_role;
+GRANT SELECT ON Special_Shipments TO customer_role;
+GRANT SELECT ON V_Purchase_History TO customer_role;
+GRANT SELECT ON V_Tracking_History TO customer_role;
+GRANT SELECT ON V_Package_Status TO customer_role;
+GRANT SELECT ON V_Monthly_Statement TO customer_role;
+GRANT INSERT ON Customer TO customer_role;
+GRANT INSERT ON Package_Specs TO customer_role;
+GRANT INSERT ON Customer_Order TO customer_role;
+GRANT INSERT ON Billing TO customer_role;
+GRANT INSERT ON Return_Orders TO customer_role;
+GRANT INSERT ON Special_Shipments TO customer_role;
+GRANT UPDATE (customer_name, phone_number, street_address, city, state, zip_code, password_hash) ON Customer TO customer_role;
 
 -- employees: read everything, record scans, add vehicles, handle returns.
 -- Scans are inserted only (the trigger refuses updates). Order delivery dates are
 -- set by the DELIVERED trigger, so staff need no UPDATE on Customer_Order.
-GRANT SELECT ON Billing TO pdms_employee_role;
-GRANT SELECT ON Customer TO pdms_employee_role;
-GRANT SELECT ON Customer_Order TO pdms_employee_role;
-GRANT SELECT ON Employee TO pdms_employee_role;
-GRANT SELECT ON Package_Specs TO pdms_employee_role;
-GRANT SELECT ON Return_Orders TO pdms_employee_role;
-GRANT SELECT ON Special_Shipments TO pdms_employee_role;
-GRANT SELECT ON Tracking TO pdms_employee_role;
-GRANT SELECT ON Transportation TO pdms_employee_role;
-GRANT SELECT ON Warehouse TO pdms_employee_role;
-GRANT SELECT ON V_Monthly_Statement TO pdms_employee_role;
-GRANT SELECT ON V_Warehouse_Load TO pdms_employee_role;
-GRANT SELECT ON V_Warehouse_Inventory TO pdms_employee_role;
-GRANT SELECT ON V_Purchase_History TO pdms_employee_role;
-GRANT SELECT ON V_Tracking_Audit TO pdms_employee_role;
-GRANT SELECT ON V_Tracking_History TO pdms_employee_role;
-GRANT SELECT ON V_Package_Status TO pdms_employee_role;
-GRANT SELECT ON V_Latest_Event TO pdms_employee_role;
-GRANT INSERT ON Tracking TO pdms_employee_role;
-GRANT INSERT ON Transportation TO pdms_employee_role;
-GRANT UPDATE (return_status, refund_amount) ON Return_Orders TO pdms_employee_role;
+GRANT SELECT ON Billing TO employee_role;
+GRANT SELECT ON Customer TO employee_role;
+GRANT SELECT ON Customer_Order TO employee_role;
+GRANT SELECT ON Employee TO employee_role;
+GRANT SELECT ON Package_Specs TO employee_role;
+GRANT SELECT ON Return_Orders TO employee_role;
+GRANT SELECT ON Special_Shipments TO employee_role;
+GRANT SELECT ON Tracking TO employee_role;
+GRANT SELECT ON Transportation TO employee_role;
+GRANT SELECT ON Warehouse TO employee_role;
+GRANT SELECT ON V_Monthly_Statement TO employee_role;
+GRANT SELECT ON V_Warehouse_Load TO employee_role;
+GRANT SELECT ON V_Warehouse_Inventory TO employee_role;
+GRANT SELECT ON V_Purchase_History TO employee_role;
+GRANT SELECT ON V_Tracking_Audit TO employee_role;
+GRANT SELECT ON V_Tracking_History TO employee_role;
+GRANT SELECT ON V_Package_Status TO employee_role;
+GRANT SELECT ON V_Latest_Event TO employee_role;
+GRANT INSERT ON Tracking TO employee_role;
+GRANT INSERT ON Transportation TO employee_role;
+GRANT UPDATE (return_status, refund_amount) ON Return_Orders TO employee_role;
   
 COMMIT;
 
