@@ -965,7 +965,7 @@ def reroute_package():
                 )
             }), 400
 
-        employee_id = session.get("user_id")
+        employee_id = current_user.db_id
 
         if employee_id is None:
             connection.rollback()
